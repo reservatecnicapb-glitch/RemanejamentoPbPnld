@@ -1231,4 +1231,3525 @@ document.getElementById('modal-ordens-rem').addEventListener('click', function(e
 });
 
 // ─── FILTROS E ORDENAÇÃO DE PEDIDOS (ADMIN) ───────────────────────────────────
-let admFiltroPedidos = { greSol: '', g
+let admFiltroPedidos = { greSol: '', greOf: '', tipo: '', ordenarPor: 'data', ordem: 'desc' };
+
+function admPopularFiltroGREs(lista) {
+  const selSol = document.getElementById('adm-filtro-gre-sol');
+  const selOf  = document.getElementById('adm-filtro-gre-of');
+  if (!selSol || !selOf) return;
+  const gresSol = [...new Set(lista.map(p => p.greSolicitante).filter(g => g !== null && g !== undefined && g !== ''))]
+    .sort((a,b) => Number(a) - Number(b));
+  const gresOf = [...new Set(lista.map(p => p.greOfertante).filter(g => g !== null && g !== undefined && g !== ''))]
+    .sort((a,b) => Number(a) - Number(b));
+  const montarOpcoes = (sel, lista, valorAtual) => {
+    sel.innerHTML = '<option value="">Todas...</option>' + lista.map(g => `<option value="${g}">${g}ª GRE</option>`).join('');
+    sel.value = valorAtual;
+  };
+  montarOpcoes(selSol, gresSol, admFiltroPedidos.greSol);
+  montarOpcoes(selOf, gresOf, admFiltroPedidos.greOf);
+  const selOrdenar = document.getElementById('adm-filtro-ordenar');
+  const selOrdem = document.getElementById('adm-filtro-ordem');
+  const selTipo = document.getElementById('adm-filtro-tipo');
+  if (selTipo) selTipo.value = admFiltroPedidos.tipo;
+  if (selOrdenar) selOrdenar.value = admFiltroPedidos.ordenarPor;
+  if (selOrdem) selOrdem.value = admFiltroPedidos.ordem;
+}
+
+function admAplicarFiltroPedidos() {
+  admFiltroPedidos = {
+    greSol: document.getElementById('adm-filtro-gre-sol')?.value || '',
+    greOf: document.getElementById('adm-filtro-gre-of')?.value || '',
+    tipo: document.getElementById('adm-filtro-tipo')?.value || '',
+    ordenarPor: document.getElementById('adm-filtro-ordenar')?.value || 'data',
+    ordem: document.getElementById('adm-filtro-ordem')?.value || 'desc',
+  };
+  remRenderPedidos();
+}
+
+function admLimparFiltroPedidos() {
+  admFiltroPedidos = { greSol: '', greOf: '', tipo: '', ordenarPor: 'data', ordem: 'desc' };
+  remRenderPedidos();
+}
+
+function admFiltrarEOrdenarPedidos(lista) {
+  const { greSol, greOf, tipo, ordenarPor, ordem } = admFiltroPedidos;
+  const tipoOk = p => {
+    if (!tipo) return true;
+    const integ = !!p.integralSolicitante, prof = !!p.profissionalSolicitante, eja = !!p.ejaSolicitante;
+    if (tipo === 'parcial') return !integ && !prof;
+    if (tipo === 'integral') return integ && !prof;
+    if (tipo === 'tecnica') return prof;
+    if (tipo === 'eja') return eja;
+    return true;
+  };
+  let filtrada = lista.filter(p =>
+    (!greSol || String(p.greSolicitante) === String(greSol)) &&
+    (!greOf  || String(p.greOfertante)  === String(greOf)) &&
+    tipoOk(p)
+  );
+
+  const dir = ordem === 'asc' ? 1 : -1;
+  const campos = {
+    data:        p => new Date(p.data.split('/').reverse().join('-')).getTime() || 0,
+    protocolo:   p => p.protocolo || '',
+    qtd:         p => p.qtd || 0,
+    solicitante: p => (p.escolaSolicitante || '').toLowerCase(),
+    ofertante:   p => (p.escolaOfertante || '').toLowerCase(),
+    status:      p => p.status || '',
+  };
+  const extrair = campos[ordenarPor] || campos.data;
+  filtrada.sort((a, b) => {
+    const va = extrair(a), vb = extrair(b);
+    if (va < vb) return -1 * dir;
+    if (va > vb) return  1 * dir;
+    return (a.id - b.id) * dir;
+  });
+  return filtrada;
+}
+
+// Pedidos que o usuário pode usar em mapa de coleta / planilha de transporte
+function remPedidosDoEscopo(lista) {
+  if (usuarioLogado?.isAdmin) return lista;
+  if (usuarioLogado?.isComissao) {
+    if (usuarioLogado.divisao === 'GEADM') return lista.filter(p => p.transporte === 'geadm');
+    // comissão gera arquivos só dos pedidos em que a escola SOLICITANTE é dela (não os que ela só recebe)
+    if (comissaoIneps) return lista.filter(p => comissaoIneps.has(String(p.inepSolicitante).trim()));
+    return [];
+  }
+  return lista;
+}
+
+function remRenderPedidos() {
+  const isAdmin=usuarioLogado?.isAdmin, myInep=usuarioLogado?.inep, isGre=usuarioLogado?.isGre, greNum=usuarioLogado?.gre;
+  const btnExcel = document.getElementById('btn-exportar-excel');
+  const btnTransp = document.getElementById('btn-exportar-transporte');
+  const btnMapa = document.getElementById('btn-mapa-coleta');
+  const btnRelatorioColeta = document.getElementById('btn-relatorio-coleta');
+  const isGeadmRP = usuarioLogado?.isComissao && usuarioLogado?.divisao === 'GEADM';
+  const isComOf = !!usuarioLogado?.isComissao && usuarioLogado?.divisao !== 'GEADM'; // GEECI/GEECT/GEEJA: aceitam pedidos das suas escolas ofertantes
+  if (btnExcel) btnExcel.style.display = isAdmin ? '' : 'none';
+  const btnTermos = document.getElementById('rem-btn-selecionar');
+  if (btnTermos) btnTermos.style.display = (usuarioLogado?.isComissao && usuarioLogado?.divisao !== 'GEADM') ? 'none' : '';
+  if (btnTransp) btnTransp.style.display = (isAdmin || isGeadmRP) ? '' : 'none';
+  if (btnMapa) btnMapa.style.display = (isAdmin || usuarioLogado?.isComissao) ? '' : 'none';
+  if (btnRelatorioColeta) btnRelatorioColeta.style.display = (isAdmin || usuarioLogado?.isComissao) ? '' : 'none';
+  const filtroDiv = document.getElementById('adm-filtros-pedidos');
+  if (filtroDiv) filtroDiv.style.display = (isAdmin || usuarioLogado?.isComissao) ? 'flex' : 'none';
+  const STATUS={pendente:{label:'Aguardando aceite',bg:'#dbeafe',color:'#1351b4'},aprovado:{label:'Aprovado',bg:'#d1fae5',color:'#065f46'},recusado:{label:'Recusado',bg:'#ffe4e6',color:'#be123c'},confirmado:{label:'Confirmado',bg:'#f0fdf4',color:'#14532d'}};
+
+  let enviados, recebidos;
+  if (isAdmin) {
+    enviados = remPedidos; recebidos = [];
+    admPopularFiltroGREs(enviados);
+    enviados = admFiltrarEOrdenarPedidos(enviados);
+  } else if (isGre) {
+    const greN = Number(greNum);
+    const aprovados = remPedidos.filter(p => p.status === 'aprovado');
+    enviados  = aprovados.filter(p => Number(p.greSolicitante) === greN);
+    recebidos = aprovados.filter(p => Number(p.greOfertante) === greN && Number(p.greSolicitante) !== greN);
+  } else if (usuarioLogado?.isComissao) {
+    const divisao = usuarioLogado.divisao;
+    if (divisao === 'GEADM') {
+      enviados  = remPedidos.filter(p => p.transporte === 'geadm' && (p.status === 'aprovado' || p.status === 'confirmado'));
+      recebidos = [];
+      admPopularFiltroGREs(enviados);
+      enviados = admFiltrarEOrdenarPedidos(enviados);
+    } else if (comissaoIneps) {
+      // Pedidos cujas escolas OFERTANTES pertencem à divisão (ela aceita/recusa)
+      const base = remPedidos.filter(p => comissaoIneps.has(String(p.inepOfertante).trim()));
+      recebidos = [];
+      admPopularFiltroGREs(base);
+      enviados  = admFiltrarEOrdenarPedidos(base);
+    } else {
+      enviados = []; recebidos = [];
+    }
+  } else {
+    enviados  = remPedidos.filter(p => p.inepSolicitante === myInep);
+    recebidos = remPedidos.filter(p => p.inepOfertante   === myInep);
+  }
+
+  document.getElementById('ped-enviados-count').textContent  = enviados.length  + ' pedidos';
+  document.getElementById('ped-recebidos-count').textContent = recebidos.length + ' pedidos';
+  function renderTabela(lista, elId, tipo) {
+    if (lista.length === 0) {
+      document.getElementById(elId).innerHTML = `<div style="padding:30px 20px;text-align:center;color:var(--gray-60);"><i class="ri-inbox-line" style="font-size:32px;opacity:0.3;display:block;margin-bottom:8px;"></i><p>Nenhum pedido ${tipo}.</p></div>`;
+      return;
+    }
+    const mostrarSelecao = remModoSelecao && tipo === 'enviados';
+    document.getElementById(elId).innerHTML = `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12.5px;"><thead style="background:var(--gray-10);"><tr>
+      ${mostrarSelecao ? '<th style="padding:10px 12px;width:32px;"></th>' : ''}
+      <th style="padding:10px 16px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Protocolo</th>
+      <th style="padding:10px 16px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Livro</th>
+      <th style="padding:10px 16px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Ofertante → Solicitante</th>
+      <th style="padding:10px 16px;text-align:center;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Qtde.</th>
+      <th style="padding:10px 16px;text-align:center;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Status</th>
+      <th style="padding:10px 16px;text-align:right;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Ação</th>
+    </tr></thead><tbody>${lista.map((p,i) => {
+      const s = STATUS[p.status]||STATUS.pendente;
+      const podeAgir = (isAdmin || isComOf || tipo === 'recebidos') && p.status === 'pendente';
+      const podeConfirmar = usuarioLogado?.isComissao && p.status === 'aprovado' &&
+        (p.transporte === 'proprio' || (p.transporte === 'geadm' && usuarioLogado.divisao === 'GEADM'));
+      const contraparte = `<div style="display:flex;align-items:center;gap:6px;">
+        <div>
+          <div style="color:var(--gray-90);">${p.escolaOfertante}</div>
+          ${p.greOfertante ? `<div style="font-size:10px;color:var(--gray-60);">${p.greOfertante}ª GRE</div>` : ''}
+        </div>
+        <span style="color:var(--gray-40);">→</span>
+        <div>
+          <div style="color:var(--gray-70);">${p.escolaSolicitante}</div>
+          ${p.greSolicitante ? `<div style="font-size:10px;color:var(--gray-60);">${p.greSolicitante}ª GRE</div>` : ''}
+        </div>
+      </div>`;
+      const greClick = '';
+      const TRANSP = { proprio: {label:'Transporte Próprio', bg:'#d1fae5', color:'#065f46'}, geadm: {label:'→ GEADM', bg:'#dbeafe', color:'#1351b4'} };
+      const transpBadge = p.transporte ? `<span style="padding:2px 7px;border-radius:2px;font-size:10px;font-weight:600;background:${TRANSP[p.transporte]?.bg};color:${TRANSP[p.transporte]?.color};">${TRANSP[p.transporte]?.label}</span>` : '';
+      const podeSelecionarLinha = mostrarSelecao && (p.status === 'aprovado' || p.status === 'confirmado');
+      const marcado = remSelecionados.has(p.id);
+      return `<tr ${greClick} style="${i%2===1?'background:rgba(0,0,0,.015)':''}${isGre?' transition:background 0.1s;':''}${marcado?';background:#eaf2ff':''}">
+        ${mostrarSelecao ? `<td style="padding:12px 12px;border-bottom:1px solid var(--gray-30);text-align:center;">
+            ${podeSelecionarLinha ? `<input type="checkbox" ${marcado ? 'checked' : ''} onchange="remToggleItem(${p.id})" style="width:16px;height:16px;cursor:pointer;">` : ''}
+          </td>` : ''}
+        <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);font-family:monospace;font-weight:700;">${p.protocolo}</td>
+        <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);">
+          ${p.itens.length > 0 ? p.itens.map(it=>`
+            <div style="font-weight:600;font-size:12.5px;">${it.titulo}</div>
+            <div style="font-size:11px;color:var(--gray-60);">${it.mat} · ${it.serie} · <strong>${it.qtd} un.</strong></div>
+          `).join('<div style="margin-top:4px;"></div>') : `<div style="font-weight:600;">${p.titulo}</div><div style="font-size:11px;color:var(--gray-60);">${p.mat} · ${p.serie}</div>`}
+        </td>
+        <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);font-size:12px;">${contraparte}</td>
+        <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);text-align:center;font-family:monospace;font-weight:700;">${p.qtd}</td>
+        <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);text-align:center;">
+          <span style="padding:4px 10px;border-radius:3px;font-size:11px;font-weight:600;background:${s.bg};color:${s.color};">${s.label}</span>
+          ${p.statusEntrega ? `<br><span style="padding:2px 7px;border-radius:2px;font-size:10px;font-weight:600;margin-top:3px;display:inline-block;background:${(STATUS_ENTREGA_REM[p.statusEntrega]||{}).bg};color:${(STATUS_ENTREGA_REM[p.statusEntrega]||{}).color};">${(STATUS_ENTREGA_REM[p.statusEntrega]||{}).label}</span>` : ''}
+        </td>
+        <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);text-align:right;">
+          ${podeConfirmar ? `<button onclick="comissaoConfirmarPedido(${p.id})" style="padding:5px 12px;font-size:11px;background:#14532d;color:white;border:none;border-radius:3px;cursor:pointer;font-weight:600;"><i class="ri-check-double-line"></i> Confirmar</button>`
+          : (p.status === 'aprovado' || p.status === 'confirmado') ? renderTermoBotoes(p)
+          : (isAdmin || isComOf) && p.status === 'pendente' ? `<div style="display:flex;gap:4px;justify-content:flex-end;">
+            <button onclick="remAtualizarPedido(${p.id},'aprovado')" style="padding:5px 10px;font-size:11px;background:#d1fae5;color:#065f46;border:none;border-radius:3px;cursor:pointer;font-weight:600;">✓ Aceitar</button>
+            <button onclick="remAtualizarPedidoDireto(${p.id},'recusado')" style="padding:5px 10px;font-size:11px;background:#ffe4e6;color:#be123c;border:none;border-radius:3px;cursor:pointer;font-weight:600;">✗ Recusar</button>
+            ${isAdmin ? `<button onclick="remApagarPedido(${p.id})" class="btn-sm-action" style="color:#cc2222;" title="Apagar"><i class="ri-delete-bin-line"></i></button>` : ''}
+          </div>`
+          : isAdmin ? `<div style="display:flex;gap:4px;justify-content:flex-end;">
+            ${p.status === 'recusado' ? `<button onclick="remReativarPedido(${p.id})" class="btn-sm-action" style="color:#065f46;" title="Reativar"><i class="ri-refresh-line"></i></button>` : ''}
+            <button onclick="remApagarPedido(${p.id})" class="btn-sm-action" style="color:#cc2222;" title="Apagar"><i class="ri-delete-bin-line"></i></button>
+          </div>`
+          : '<span style="font-size:11px;color:var(--gray-60);">—</span>'}
+        </td>
+      </tr>`;
+    }).join('')}</tbody></table></div>`;
+  }
+  renderTabela(enviados,  'ped-enviados-lista',  'enviados');
+  renderTabela(recebidos, 'ped-recebidos-lista', 'recebidos');
+}
+
+// ─── TERMO DE DOAÇÃO ──────────────────────────────────────────────────────────
+function abrirTermo(id) {
+  const p = remPedidos.find(x => x.id === id);
+  if (!p) return;
+
+  const greNum = p.greSolicitante;
+  const greLabel = greNum != null && greNum !== ''
+    ? `${greNum}ª GERÊNCIA REGIONAL DE EDUCAÇÃO`
+    : '___ª GERÊNCIA REGIONAL DE EDUCAÇÃO';
+
+  const dataHoje = new Date().toLocaleDateString('pt-BR', {
+    day: '2-digit', month: 'long', year: 'numeric'
+  });
+
+  const fmtData = (ts) => {
+    if (!ts) return null;
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return null;
+    return d.toLocaleDateString('pt-BR') + ' ' +
+      d.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'});
+  };
+
+  const assOf = fmtData(p.assinaturaOfertante);
+  const assSol = fmtData(p.assinaturaSolicitante);
+  const duasAssinaram = !!p.assinaturaOfertante && !!p.assinaturaSolicitante;
+
+  const assinEl = document.getElementById('termo-assinaturas');
+  if (assinEl) {
+    assinEl.innerHTML = `
+      <span style="margin-right:8px;">
+        ${assOf ? `Ofertante: ${assOf}` : 'Ofertante: pendente'}
+      </span>
+      <span>
+        ${assSol ? `Solicitante: ${assSol}` : 'Solicitante: pendente'}
+      </span>`;
+  }
+
+  const podeVisualizar = true; // todos podem ver o termo após confirmado
+  const podePrintTermo = !(usuarioLogado?.isComissao && usuarioLogado?.divisao !== 'GEADM') && (
+    duasAssinaram ||
+    p.termoAssinado ||
+    usuarioLogado?.isAdmin ||
+    usuarioLogado?.isGre ||
+    usuarioLogado?.isComissao);
+
+  const itens = p.itens && p.itens.length > 0 ? p.itens : [{ titulo: p.titulo, qtd: p.qtd, serie: p.serie, mat: p.mat }];
+  const minLinhas = Math.max(itens.length, 5);
+
+  // Busca código do livro no PNLD2026
+  function buscarCodigo(item) {
+    if (!item) return '';
+    const mat = PNLD2026[item.mat];
+    if (!mat) return item.codigo || '';
+    const livros = mat.livrosPorSerie ? getLivrosPorSerie(item.mat, item.serie || '') : (mat.livros || []);
+    const encontrado = livros.find(l => l.nome === item.titulo || item.titulo?.startsWith(l.nome));
+    return encontrado?.codigo || item.codigo || '';
+  }
+
+  const linhasTabela = Array.from({length: minLinhas}, (_, i) => {
+    const item = itens[i];
+    const cod = item ? buscarCodigo(item) : '';
+    return `
+    <tr>
+      <td style="border:1px solid #ccc;padding:5px 8px;text-align:center;width:35px;">${i+1}</td>
+      <td style="border:1px solid #ccc;padding:5px 8px;height:25px;">${item ? (item.titulo || '') : ''}</td>
+      <td style="border:1px solid #ccc;padding:5px 8px;font-size:10pt;">${item ? (item.serie || '') : ''}</td>
+      <td style="border:1px solid #ccc;padding:5px 8px;font-family:monospace;font-size:9.5pt;">${cod}</td>
+      <td style="border:1px solid #ccc;padding:5px 8px;text-align:center;width:55px;">${item ? (item.qtd || '') : ''}</td>
+    </tr>`;
+  }).join('');
+
+  // Mantém o corpo do termo no estilo original, inclusive a logo da Paraíba.
+  // A única informação acrescentada ao documento é o bloco das duas assinaturas.
+  const conteudo = `
+    <div style="max-width:760px;margin:0 auto;font-family:'Times New Roman',serif;color:#000;font-size:12pt;line-height:1.55;">
+
+      <div style="text-align:center;margin-bottom:14px;">
+        <img src="${LOGO_PB}" style="width:145px;max-height:95px;object-fit:contain;margin-bottom:8px;">
+        <div style="font-weight:700;font-size:14pt;">GOVERNO DO ESTADO DA PARAÍBA</div>
+        <div style="font-weight:700;font-size:13pt;">SECRETARIA DE ESTADO DA EDUCAÇÃO</div>
+        <div style="font-size:11pt;margin-top:4px;">${greLabel}</div>
+      </div>
+
+      <hr style="border:0;border-top:1px solid #333;margin:12px 0 18px;">
+
+      <div style="text-align:center;margin-bottom:18px;">
+        <div style="font-weight:700;font-size:15pt;">TERMO DE DOAÇÃO</div>
+        <div style="font-size:11pt;margin-top:3px;">PROTOCOLO: ${p.protocolo || '—'}</div>
+      </div>
+
+      <p style="text-align:justify;">
+        Pelo presente instrumento, a escola <strong>${p.escolaOfertante || '—'}</strong>,
+        INEP <strong>${p.inepOfertante || '—'}</strong>, na condição de
+        <strong>DOADORA</strong>, disponibiliza os materiais didáticos abaixo
+        relacionados para a escola <strong>${p.escolaSolicitante || '—'}</strong>,
+        INEP <strong>${p.inepSolicitante || '—'}</strong>, na condição de
+        <strong>DONATÁRIA</strong>, para fins de remanejamento de livros do PNLD.
+      </p>
+
+      <p><strong>Data:</strong> ${dataHoje}</p>
+
+      <table style="width:100%;border-collapse:collapse;margin:16px 0;">
+        <thead>
+          <tr>
+            <th style="border:1px solid #ccc;padding:6px 8px;text-align:center;width:35px;">ITEM</th>
+            <th style="border:1px solid #ccc;padding:6px 8px;text-align:left;">LIVRO</th>
+            <th style="border:1px solid #ccc;padding:6px 8px;text-align:left;">SÉRIE</th>
+            <th style="border:1px solid #ccc;padding:6px 8px;text-align:left;">CÓDIGO</th>
+            <th style="border:1px solid #ccc;padding:6px 8px;text-align:center;width:55px;">QTDE</th>
+          </tr>
+        </thead>
+        <tbody>${linhasTabela}</tbody>
+        <tfoot>
+          <tr>
+            <td colspan="4" style="border:1px solid #ccc;padding:6px 8px;text-align:right;font-weight:700;">TOTAL DE LIVROS</td>
+            <td style="border:1px solid #ccc;padding:6px 8px;text-align:center;font-weight:700;">${itens.reduce((s,i)=>s+(parseInt(i.qtd)||0),0)}</td>
+          </tr>
+        </tfoot>
+      </table>
+
+      <p style="text-align:justify;">
+        A escola doadora declara que os exemplares acima relacionados estão
+        disponíveis para remanejamento, e a escola donatária declara estar de
+        acordo com o recebimento dos materiais.
+      </p>
+
+      <p style="text-align:justify;">
+        O presente termo é firmado eletronicamente pelas partes, ficando
+        registradas neste documento as respectivas datas e horários das
+        assinaturas.
+      </p>
+
+      <div style="margin-top:28px;border-top:1px solid #333;padding-top:12px;">
+        <div style="text-align:center;font-weight:700;font-size:12pt;margin-bottom:18px;">
+          ASSINATURAS ELETRÔNICAS
+        </div>
+
+        <table style="width:100%;border-collapse:collapse;">
+          <tr>
+            <td style="width:48%;padding:8px 12px;text-align:center;vertical-align:bottom;">
+              ${assOf ? `
+              <div style="font-size:10pt;color:#065f46;margin-bottom:4px;">✓ Assinado eletronicamente</div>
+              <div style="font-size:9.5pt;color:#555;margin-bottom:6px;">${assOf}</div>
+              ` : `<div style="height:45px;"></div>`}
+              <div style="border-top:1px solid #333;padding-top:6px;font-weight:700;">
+                ${p.escolaOfertante || 'Escola Ofertante'}
+              </div>
+              <div style="font-size:10.5pt;margin-top:3px;">
+                INEP: ${p.inepOfertante || '—'}
+              </div>
+            </td>
+
+            <td style="width:4%;"></td>
+
+            <td style="width:48%;padding:8px 12px;text-align:center;vertical-align:bottom;">
+              ${assSol ? `
+              <div style="font-size:10pt;color:#065f46;margin-bottom:4px;">✓ Assinado eletronicamente</div>
+              <div style="font-size:9.5pt;color:#555;margin-bottom:6px;">${assSol}</div>
+              ` : `<div style="height:45px;"></div>`}
+              <div style="border-top:1px solid #333;padding-top:6px;font-weight:700;">
+                ${p.escolaSolicitante || 'Escola Solicitante'}
+              </div>
+              <div style="font-size:10.5pt;margin-top:3px;">
+                INEP: ${p.inepSolicitante || '—'}
+              </div>
+            </td>
+          </tr>
+        </table>
+      </div>
+
+      <div style="margin-top:18px;padding:8px;border:1px solid #ccc;text-align:center;font-size:10pt;">
+        <strong>${duasAssinaram ? 'TERMO ASSINADO PELAS DUAS PARTES' : 'AGUARDANDO ASSINATURAS'}</strong>
+      </div>
+
+      <br><br>
+      <hr>
+      <p style="font-size:10px;color:#555;text-align:center;">
+        Gerência Operacional de Acompanhamento e Desenvolvimento da Gestão Pedagógica. GOADGP<br>
+        Secretaria de Educação – SEE PB<br>
+        Centro Administrativo Integrado – Bloco 1 – Térreo - CEP: 58015-900<br>
+        João Pessoa/PB. Tel.: 3612-5645 / 99150-9280
+      </p>
+    </div>`;
+
+  const conteudoEl = document.getElementById('termo-conteudo');
+  if (!conteudoEl) return;
+
+  conteudoEl.innerHTML = conteudo;
+
+  const btn = document.getElementById('btn-imprimir-termo');
+  if (btn) btn.style.display = podePrintTermo ? '' : 'none';
+
+  document.getElementById('modal-termo').style.display = 'flex';
+}
+
+function fecharTermo() {
+  document.getElementById('modal-termo').style.display = 'none';
+}
+function imprimirTermo() {
+  const conteudo = document.getElementById('termo-conteudo').innerHTML;
+  const scriptTag = '<scr' + 'ipt>window.onload=function(){window.print();}</' + 'script>';
+  const janela = window.open('', '_blank');
+  janela.document.write(`<!DOCTYPE html><html><head><title>Termo de Doação</title>
+    <style>body{font-family:'Times New Roman',serif;font-size:12pt;color:#000;padding:40px;line-height:1.6;}
+    table{width:100%;border-collapse:collapse;}th,td{border:1px solid #000;padding:4px 8px;}
+    img{max-height:80px;object-fit:contain;}
+    @media print{button{display:none;}}</style></head>
+    <body>${conteudo}${scriptTag}</body></html>`);
+  janela.document.close();
+}
+
+document.getElementById('modal-termo').addEventListener('click', function(e) {
+  if (e.target === this) fecharTermo();
+});
+
+async function assinarTermo(id) {
+  const p = remPedidos.find(x => x.id === id);
+  if (!p) return;
+  const isOfertante   = usuarioLogado?.inep === p.inepOfertante;
+  const isSolicitante = usuarioLogado?.inep === p.inepSolicitante;
+  if (!isOfertante && !isSolicitante) return;
+  const jaAssinou = isOfertante ? p.assinaturaOfertante : p.assinaturaSolicitante;
+  if (jaAssinou) { alert('Você já assinou este termo!'); return; }
+  if (!confirm('Confirma sua assinatura neste Termo de Doação?')) return;
+  const agora = new Date().toISOString();
+  const campo = isOfertante ? 'assinatura_ofertante' : 'assinatura_solicitante';
+  const update = { [campo]: agora };
+  const outraAssinou = isOfertante ? p.assinaturaSolicitante : p.assinaturaOfertante;
+  if (outraAssinou) update.termo_assinado = true;
+  await sbPatch('pedidos_remanejamento', `id=eq.${id}`, update);
+  await remCarregarPedidos();
+  abrirTermo(id);
+}
+
+async function comissaoConfirmarPedido(id) {
+  if (!confirm('Confirmar realização do transporte deste pedido?')) return;
+  await sbPatch('pedidos_remanejamento', `id=eq.${id}`, { status: 'confirmado' });
+  await remCarregarPedidos();
+}
+
+async function exportarPedidosTransporte() {
+  const todos = remPedidosDoEscopo([...remPedidos]).filter(p => p.status === 'aprovado' || p.status === 'confirmado').sort((a,b) => a.id - b.id);
+  if (todos.length === 0) { alert('Nenhum pedido aprovado para exportar.'); return; }
+
+  if (!window.XLSX) {
+    await new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+      s.onload = res; s.onerror = rej;
+      document.head.appendChild(s);
+    });
+  }
+
+  const linhas = todos.map(p => ({
+    'GRE Solicitante':    p.greSolicitante || '—',
+    'Escola Solicitante': p.escolaSolicitante,
+    'INEP Solicitante':   p.inepSolicitante,
+    'GRE Ofertante':      p.greOfertante || '—',
+    'Escola Ofertante':   p.escolaOfertante,
+    'INEP Ofertante':     p.inepOfertante,
+    'Livros':             p.itens.map(i => `${i.titulo} (${i.qtd})`).join(' | '),
+    'Qtd Total':          p.itens.reduce((s,i) => s+(i.qtd||0), 0),
+    'Status Entrega':     p.statusEntrega || 'Aguardando coleta',
+  }));
+
+  linhas.push({ 'Escola Solicitante': 'TOTAL DE LIVROS', 'Qtd Total': linhas.reduce((s, l) => s + (l['Qtd Total'] || 0), 0) });
+  const ws = XLSX.utils.json_to_sheet(linhas);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Transporte');
+
+  ws['!cols'] = [
+    {wch:8},{wch:45},{wch:12},
+    {wch:8},{wch:45},{wch:12},
+    {wch:60},{wch:8},{wch:16}
+  ];
+
+  XLSX.writeFile(wb, `transporte_remanejamento_${new Date().toISOString().slice(0,10)}.xlsx`);
+}
+
+async function exportarRelatorioColeta() {
+  const baseRel = (usuarioLogado?.isComissao && usuarioLogado?.divisao !== 'GEADM') ? remPedidosDoEscopo([...remPedidos]) : [...remPedidos];
+  const elegiveis = baseRel.filter(p => p.status === 'aprovado' || p.status === 'confirmado');
+  if (elegiveis.length === 0) { alert('Nenhum pedido aprovado/confirmado para gerar o relatório.'); return; }
+
+  // Agrupa por escola ofertante (de onde vai buscar os livros), somando a quantidade total
+  const porEscola = {};
+  elegiveis.forEach(p => {
+    const key = p.inepOfertante;
+    if (!porEscola[key]) {
+      porEscola[key] = {
+        gre: p.greOfertante != null ? Number(p.greOfertante) : null,
+        cidade: p.cidadeOfertante || '',
+        inep: p.inepOfertante,
+        escola: p.escolaOfertante,
+        qtd: 0
+      };
+    }
+    porEscola[key].qtd += (p.itens || []).reduce((s, it) => s + (it.qtd || 0), 0);
+  });
+
+  const linhas = Object.values(porEscola).sort((a, b) => {
+    const ga = a.gre ?? 999, gb = b.gre ?? 999;
+    if (ga !== gb) return ga - gb;
+    return (a.escola || '').localeCompare(b.escola || '');
+  });
+
+  if (!window.XLSX) {
+    await new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+      s.onload = res; s.onerror = rej;
+      document.head.appendChild(s);
+    });
+  }
+
+  const TITULO = 'Relatório Consolidado de Transporte por Escola Ofertante';
+  const CABECALHO = ['GRE', 'Cidade', 'INEP', 'Escola Ofertante', 'Qtd Total'];
+  const COLS = [{wch:6},{wch:22},{wch:12},{wch:50},{wch:12}];
+
+  function montarAoa(rows) {
+    const aoa = [[TITULO], []];
+    aoa.push(CABECALHO);
+    rows.forEach(r => aoa.push([r.gre ?? '—', r.cidade, Number(r.inep), r.escola, r.qtd]));
+    return aoa;
+  }
+
+  function adicionarAba(wb, nomeAba, rows) {
+    const aoa = montarAoa(rows);
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = COLS;
+    ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 4 } }];
+    const primeiraLinhaDado = 4; // linha 4 (1-indexed) = primeira escola
+    const ultimaLinhaDado = 3 + rows.length;
+    if (rows.length > 0) {
+      const linhaTotal = ultimaLinhaDado + 2; // pula uma linha em branco
+      const totalRowIdx = linhaTotal - 1; // 0-indexed
+      XLSX.utils.sheet_add_aoa(ws, [['Total Geral', null, null, null, { t:'n', f:`SUM(E${primeiraLinhaDado}:E${ultimaLinhaDado})` }]], { origin: { r: totalRowIdx, c: 0 } });
+      // sheet_add_aoa não escreve fórmula por objeto {f:...} em todas versões — garante via célula direta
+      const cellRef = XLSX.utils.encode_cell({ r: totalRowIdx, c: 4 });
+      ws[cellRef] = { t: 'n', f: `SUM(E${primeiraLinhaDado}:E${ultimaLinhaDado})` };
+      const ref = XLSX.utils.decode_range(ws['!ref']);
+      ref.e.r = Math.max(ref.e.r, totalRowIdx);
+      ws['!ref'] = XLSX.utils.encode_range(ref);
+    }
+    XLSX.utils.book_append_sheet(wb, ws, nomeAba.slice(0, 31));
+  }
+
+  const wb = XLSX.utils.book_new();
+  adicionarAba(wb, 'RELATORIO DE COLETA', linhas);
+
+  const gres = [...new Set(linhas.map(r => r.gre))].sort((a,b) => (a??999)-(b??999));
+  gres.forEach(g => {
+    const rowsGre = linhas.filter(r => r.gre === g);
+    const nomeAba = g != null ? `RELATORIO DE COLETA ${g}ªGRE` : 'RELATORIO DE COLETA S-GRE';
+    adicionarAba(wb, nomeAba, rowsGre);
+  });
+
+  XLSX.writeFile(wb, `relatorio_coleta_${new Date().toISOString().slice(0,10)}.xlsx`);
+}
+
+async function exportarPedidosExcel() {
+  const todos = [...remPedidos].sort((a,b) => a.id - b.id);
+  if (todos.length === 0) { alert('Nenhum pedido para exportar.'); return; }
+
+  // Carrega SheetJS dinamicamente se necessário
+  if (!window.XLSX) {
+    await new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+      s.onload = res; s.onerror = rej;
+      document.head.appendChild(s);
+    });
+  }
+
+  const linhas = todos.map(p => ({
+    'Aceito':           (p.status === 'aprovado' || p.status === 'confirmado') ? '✓' : '',
+    'Protocolo':        p.protocolo,
+    'Status':           p.status,
+    'GRE Solicitante':  p.greSolicitante || '—',
+    'Escola Solicitante': p.escolaSolicitante,
+    'INEP Solicitante': p.inepSolicitante,
+    'GRE Ofertante':    p.greOfertante || '—',
+    'Escola Ofertante': p.escolaOfertante,
+    'INEP Ofertante':   p.inepOfertante,
+    'Livros':           p.itens.map(i => `${i.titulo} (${i.qtd})`).join(' | '),
+    'Qtd Total':        p.itens.reduce((s,i) => s+(i.qtd||0), 0),
+    'Transporte':       p.transporte || '—',
+    'Status Entrega':   p.statusEntrega || '—',
+    'Data':             p.data
+  }));
+
+  linhas.push({ 'Escola Solicitante': 'TOTAL DE LIVROS', 'Qtd Total': linhas.reduce((s, l) => s + (l['Qtd Total'] || 0), 0) });
+  const ws = XLSX.utils.json_to_sheet(linhas);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Pedidos');
+
+  ws['!cols'] = [
+    {wch:6},{wch:20},{wch:12},{wch:8},{wch:45},{wch:12},
+    {wch:8},{wch:45},{wch:12},{wch:60},{wch:8},
+    {wch:12},{wch:14},{wch:12}
+  ];
+
+  XLSX.writeFile(wb, `pedidos_remanejamento_${new Date().toISOString().slice(0,10)}.xlsx`);
+}
+
+async function remReativarPedido(id) {
+  if (!confirm('Reativar este pedido? Ele voltará para status Pendente.')) return;
+  await sbPatch('pedidos_remanejamento', `id=eq.${id}`, { status: 'pendente' });
+  await remCarregarPedidos();
+  await remRenderHistorico();
+}
+
+async function remApagarPedido(id) {
+  if (!confirm('Apagar este pedido permanentemente?')) return;
+  await sbDelete('pedidos_remanejamento', `id=eq.${id}`);
+  await remCarregarPedidos();
+  await remRenderHistorico();
+}
+
+async function remAtualizarPedidoDireto(id, status) {
+  await sbPatch('pedidos_remanejamento', `id=eq.${id}`, { status });
+  await remCarregarPedidos();
+}
+
+document.getElementById('modal-aceite-admin').addEventListener('click', function(e) {
+  if (e.target === this) fecharModalAceiteAdmin();
+});
+
+function abrirModalMapaColeta() {
+  const isGeadmMC = usuarioLogado?.isComissao && !usuarioLogado?.isAdmin; // comissões não usam o "combinado"
+  const pedidos = remPedidosDoEscopo(remPedidos).filter(p => p.status === 'aprovado' || p.status === 'confirmado');
+  const btnCombinado = document.getElementById('mc-btn-combinado');
+  if (btnCombinado) btnCombinado.style.display = isGeadmMC ? 'none' : '';
+  const lista = document.getElementById('mc-lista-pedidos');
+  lista.innerHTML = pedidos.length === 0
+    ? '<p style="color:var(--gray-60);font-size:13px;padding:8px;">Nenhum pedido aprovado ou confirmado.</p>'
+    : pedidos.map(p => `
+      <label data-gre="${p.greSolicitante || ''}" style="display:flex;align-items:flex-start;gap:10px;padding:8px;border-bottom:1px solid var(--gray-20);cursor:pointer;">
+        <input type="checkbox" value="${p.id}" style="margin-top:3px;">
+        <div style="font-size:12px;">
+          <div style="font-weight:600;">${p.protocolo} ${p.greSolicitante ? `<span style="font-weight:400;color:var(--gray-60);">— GRE ${p.greSolicitante}ª</span>` : ''}</div>
+          <div style="color:var(--gray-60);">${p.escolaOfertante} → ${p.escolaSolicitante}</div>
+          <div>${p.itens.map(i=>`${i.titulo} (${i.qtd} un.)`).join(' | ')}</div>
+        </div>
+      </label>`).join('');
+
+  // Popula o filtro de GRE com as GREs de destino presentes nos pedidos listados
+  const greSelect = document.getElementById('mc-filtro-gre');
+  const gres = [...new Set(pedidos.map(p => p.greSolicitante).filter(g => g !== undefined && g !== null && g !== ''))]
+    .sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0));
+  greSelect.innerHTML = '<option value="">Todas</option>' + gres.map(g => `<option value="${g}">GRE ${g}ª</option>`).join('');
+
+  document.getElementById('mc-data').value = new Date().toISOString().slice(0,10);
+  document.getElementById('modal-mapa-coleta').style.display = 'flex';
+}
+
+function mcFiltrarPorGre() {
+  const greEscolhida = document.getElementById('mc-filtro-gre').value;
+  document.querySelectorAll('#mc-lista-pedidos label').forEach(label => {
+    const mostra = !greEscolhida || label.dataset.gre === greEscolhida;
+    label.style.display = mostra ? 'flex' : 'none';
+  });
+}
+
+function mcSelecionarTodos() {
+  document.querySelectorAll('#mc-lista-pedidos label').forEach(label => {
+    if (label.style.display !== 'none') {
+      const cb = label.querySelector('input[type=checkbox]');
+      if (cb) cb.checked = true;
+    }
+  });
+}
+
+function mcLimparSelecao() {
+  document.querySelectorAll('#mc-lista-pedidos input[type=checkbox]').forEach(cb => cb.checked = false);
+}
+
+function fecharModalMapaColeta() {
+  document.getElementById('modal-mapa-coleta').style.display = 'none';
+}
+
+async function gerarMapaColeta() {
+  const selecionados = [...document.querySelectorAll('#mc-lista-pedidos input[type=checkbox]:checked')]
+    .map(cb => remPedidos.find(p => p.id === parseInt(cb.value)))
+    .filter(Boolean);
+
+  if (selecionados.length === 0) { alert('Selecione pelo menos um pedido.'); return; }
+
+  // Agrupa por escola de origem (ofertante) — assim os itens da mesma
+  // escola ficam em linhas seguidas na tabela, mesmo que os pedidos
+  // tenham sido marcados fora de ordem.
+  selecionados.sort((a, b) => (a.escolaOfertante || '').localeCompare(b.escolaOfertante || '', 'pt-BR'));
+
+  const veiculo   = document.getElementById('mc-veiculo').value || '(A preencher)';
+  const placa     = document.getElementById('mc-placa').value || '(A preencher)';
+  const motorista = document.getElementById('mc-motorista').value || '(A preencher)';
+  const cpf       = document.getElementById('mc-cpf').value || '(A preencher)';
+  const dataVal   = document.getElementById('mc-data').value;
+  const dataFmt   = dataVal ? new Date(dataVal+'T12:00:00').toLocaleDateString('pt-BR') : '(A preencher)';
+  const destino   = document.getElementById('mc-destino').value || 'SEE/PB - João Pessoa';
+
+  // Se todos os pedidos selecionados forem da mesma GRE de destino, mostra no título
+  const gresSelecionadas = [...new Set(selecionados.map(p => p.greSolicitante).filter(g => g !== undefined && g !== null && g !== ''))];
+  const subtituloGre = gresSelecionadas.length === 1 ? `<p style="text-align:center;font-weight:bold;">GRE ${gresSelecionadas[0]}ª</p>` : '';
+
+  // Gera HTML que pode ser salvo/impresso como documento
+  const origens = selecionados.map((p, i) => `
+    <tr>
+      <td>${p.escolaOfertante}</td>
+      <td>${p.inepOfertante}</td>
+      <td>${p.escolaSolicitante}</td>
+      <td>${p.inepSolicitante}</td>
+    </tr>`).join('');
+
+  let itemNum = 1;
+  const materiais = selecionados.flatMap(p =>
+    p.itens.map(it => `
+    <tr>
+      <td style="text-align:center;">${String(itemNum++).padStart(2,'0')}</td>
+      <td>${it.titulo}</td>
+      <td style="text-align:center;">${it.qtd}</td>
+      <td>Unidades</td>
+      <td>${p.escolaOfertante}</td>
+    </tr>`)
+  ).join('');
+
+  const scriptTag2 = '<scr'+'ipt>window.onload=function(){window.print();}</'+'script>';
+  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
+  <style>
+    body { font-family: Arial, sans-serif; font-size: 11pt; margin: 2cm; color: #000; }
+    h2 { font-size: 13pt; border-bottom: 2px solid #000; padding-bottom: 4px; margin-top: 20px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { border: 1px solid #000; padding: 5px 8px; font-size: 10pt; }
+    th { background: #d0d0d0; font-weight: bold; text-align: center; }
+    .campo { margin: 6px 0; }
+    .label { font-weight: bold; }
+    .header { text-align: center; margin-bottom: 20px; }
+    .header h1 { font-size: 14pt; margin: 4px 0; }
+    @media print { body { margin: 1cm; } }
+  </style>
+  </head><body>
+  <div class="header">
+    <h1>SECRETARIA DE ESTADO DA EDUCAÇÃO DA PARAÍBA — SEE/PB</h1>
+    <h1>MAPA DE COLETA E ENTREGA DE LIVROS DIDÁTICOS</h1>
+    ${subtituloGre}
+    <p><b>FINALIDADE:</b> Transporte/transferência de materiais escolares</p>
+  </div>
+
+  <h2>DADOS DO TRANSPORTE</h2>
+  <div class="campo"><span class="label">Emitente:</span> Secretaria de Estado da Educação da Paraíba — SEE/PB</div>
+  <div class="campo"><span class="label">Tipo de operação:</span> Transferência/Doação de Livros</div>
+  <div class="campo"><span class="label">UF de origem/destino:</span> Paraíba — PB</div>
+  <div class="campo"><span class="label">Local de destino:</span> ${destino}</div>
+  <div class="campo"><span class="label">Modal:</span> Rodoviário</div>
+  <div class="campo"><span class="label">Veículo:</span> ${veiculo} &nbsp;&nbsp; <span class="label">Placa:</span> ${placa}</div>
+  <div class="campo"><span class="label">Motorista:</span> ${motorista} &nbsp;&nbsp; <span class="label">CPF:</span> ${cpf}</div>
+  <div class="campo"><span class="label">Data do transporte:</span> ${dataFmt}</div>
+
+  <h2>MAPA DE ORIGEM E DESTINO</h2>
+  <table>
+    <thead><tr>
+      <th>Escola de Origem</th><th>INEP Origem</th>
+      <th>Escola de Destino</th><th>INEP Destino</th>
+    </tr></thead>
+    <tbody>${origens}</tbody>
+  </table>
+
+  <h2>CONTROLE DOS MATERIAIS</h2>
+  <table>
+    <thead><tr>
+      <th>Item</th><th>Descrição</th><th>Quantidade</th><th>Unidade</th><th>Escola de Origem</th>
+    </tr></thead>
+    <tbody>${materiais}</tbody>
+  <tfoot><tr>
+      <td colspan="2" style="text-align:right;font-weight:bold;">TOTAL DE LIVROS</td>
+      <td style="text-align:center;font-weight:bold;">${selecionados.flatMap(p => p.itens).reduce((s,it)=>s+(parseInt(it.qtd)||0),0)}</td>
+      <td colspan="2"></td>
+    </tr></tfoot>
+  </table>
+
+  <div style="margin-top:40px;display:flex;justify-content:space-between;">
+    <div style="text-align:center;width:45%;">
+      <div style="border-top:1px solid #000;padding-top:6px;margin-top:50px;">Assinatura do Funcionário</div>
+    </div>
+    <div style="text-align:center;width:45%;">
+      <div style="border-top:1px solid #000;padding-top:6px;margin-top:50px;">Assinatura do Responsável</div>
+    </div>
+  </div>
+  </body></html>`;
+
+  // Abre em nova janela para impressão/salvar como PDF
+  const janela = window.open('', '_blank');
+  janela.document.write(html);
+  janela.document.close();
+  janela.print();
+  fecharModalMapaColeta();
+}
+
+async function gerarMapaColetaPorEscola() {
+  const selecionados = [...document.querySelectorAll('#mc-lista-pedidos input[type=checkbox]:checked')]
+    .map(cb => remPedidos.find(p => p.id === parseInt(cb.value)))
+    .filter(Boolean);
+
+  if (selecionados.length === 0) { alert('Selecione pelo menos um pedido.'); return; }
+
+  const veiculo   = document.getElementById('mc-veiculo').value || '(A preencher)';
+  const placa     = document.getElementById('mc-placa').value || '(A preencher)';
+  const motorista = document.getElementById('mc-motorista').value || '(A preencher)';
+  const cpf       = document.getElementById('mc-cpf').value || '(A preencher)';
+  const dataVal   = document.getElementById('mc-data').value;
+  const dataFmt   = dataVal ? new Date(dataVal+'T12:00:00').toLocaleDateString('pt-BR') : '(A preencher)';
+  const destino   = document.getElementById('mc-destino').value || 'SEE/PB - João Pessoa';
+
+  // Agrupa TODOS os pedidos selecionados pela escola SOLICITANTE (destino).
+  // Cada grupo vira um documento separado — se uma escola tiver 3 pedidos,
+  // os 3 caem juntos no documento daquela escola.
+  const grupos = {};
+  selecionados.forEach(p => {
+    const chave = p.inepSolicitante || p.escolaSolicitante;
+    if (!grupos[chave]) {
+      grupos[chave] = { escola: p.escolaSolicitante, inep: p.inepSolicitante, gre: p.greSolicitante, pedidos: [] };
+    }
+    grupos[chave].pedidos.push(p);
+  });
+
+  const listaGrupos = Object.values(grupos).sort((a, b) =>
+    (a.escola || '').localeCompare(b.escola || '', 'pt-BR'));
+
+  const paginas = listaGrupos.map((g, idx) => {
+    // Dentro de cada escola, ordena por escola de origem (ofertante)
+    const pedidosGrupo = [...g.pedidos].sort((a, b) =>
+      (a.escolaOfertante || '').localeCompare(b.escolaOfertante || '', 'pt-BR'));
+
+    const origens = pedidosGrupo.map(p => `
+      <tr>
+        <td>${p.escolaOfertante}</td>
+        <td>${p.inepOfertante}</td>
+        <td>${p.escolaSolicitante}</td>
+        <td>${p.inepSolicitante}</td>
+      </tr>`).join('');
+
+    let itemNum = 1;
+    const materiais = pedidosGrupo.flatMap(p =>
+      p.itens.map(it => `
+      <tr>
+        <td style="text-align:center;">${String(itemNum++).padStart(2,'0')}</td>
+        <td>${it.titulo}</td>
+        <td style="text-align:center;">${it.qtd}</td>
+        <td>Unidades</td>
+        <td>${p.escolaOfertante}</td>
+      </tr>`)
+    ).join('');
+
+    return `
+  <div style="${idx > 0 ? 'page-break-before:always;' : ''}">
+    <div class="header">
+      <h1>SECRETARIA DE ESTADO DA EDUCAÇÃO DA PARAÍBA — SEE/PB</h1>
+      <h1>MAPA DE COLETA E ENTREGA DE LIVROS DIDÁTICOS</h1>
+      <p style="font-weight:bold;">Escola de Destino: ${g.escola} (INEP ${g.inep || '-'})${g.gre ? ` — GRE ${g.gre}ª` : ''}</p>
+      <p><b>FINALIDADE:</b> Transporte/transferência de materiais escolares</p>
+    </div>
+
+    <h2>DADOS DO TRANSPORTE</h2>
+    <div class="campo"><span class="label">Emitente:</span> Secretaria de Estado da Educação da Paraíba — SEE/PB</div>
+    <div class="campo"><span class="label">Tipo de operação:</span> Transferência/Doação de Livros</div>
+    <div class="campo"><span class="label">UF de origem/destino:</span> Paraíba — PB</div>
+    <div class="campo"><span class="label">Local de destino:</span> ${destino}</div>
+    <div class="campo"><span class="label">Modal:</span> Rodoviário</div>
+    <div class="campo"><span class="label">Veículo:</span> ${veiculo} &nbsp;&nbsp; <span class="label">Placa:</span> ${placa}</div>
+    <div class="campo"><span class="label">Motorista:</span> ${motorista} &nbsp;&nbsp; <span class="label">CPF:</span> ${cpf}</div>
+    <div class="campo"><span class="label">Data do transporte:</span> ${dataFmt}</div>
+
+    <h2>MAPA DE ORIGEM E DESTINO</h2>
+    <table>
+      <thead><tr>
+        <th>Escola de Origem</th><th>INEP Origem</th>
+        <th>Escola de Destino</th><th>INEP Destino</th>
+      </tr></thead>
+      <tbody>${origens}</tbody>
+    </table>
+
+    <h2>CONTROLE DOS MATERIAIS</h2>
+    <table>
+      <thead><tr>
+        <th>Item</th><th>Descrição</th><th>Quantidade</th><th>Unidade</th><th>Escola de Origem</th>
+      </tr></thead>
+      <tbody>${materiais}</tbody>
+      <tfoot><tr>
+      <td colspan="2" style="text-align:right;font-weight:bold;">TOTAL DE LIVROS</td>
+      <td style="text-align:center;font-weight:bold;">${pedidosGrupo.flatMap(p => p.itens).reduce((s,it)=>s+(parseInt(it.qtd)||0),0)}</td>
+      <td colspan="2"></td>
+    </tr></tfoot>
+    </table>
+
+    <div style="margin-top:40px;display:flex;justify-content:space-between;">
+      <div style="text-align:center;width:45%;">
+        <div style="border-top:1px solid #000;padding-top:6px;margin-top:50px;">Assinatura do Funcionário</div>
+      </div>
+      <div style="text-align:center;width:45%;">
+        <div style="border-top:1px solid #000;padding-top:6px;margin-top:50px;">Assinatura do Responsável</div>
+      </div>
+    </div>
+  </div>`;
+  }).join('');
+
+  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
+  <style>
+    body { font-family: Arial, sans-serif; font-size: 11pt; margin: 2cm; color: #000; }
+    h2 { font-size: 13pt; border-bottom: 2px solid #000; padding-bottom: 4px; margin-top: 20px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { border: 1px solid #000; padding: 5px 8px; font-size: 10pt; }
+    th { background: #d0d0d0; font-weight: bold; text-align: center; }
+    .campo { margin: 6px 0; }
+    .label { font-weight: bold; }
+    .header { text-align: center; margin-bottom: 20px; }
+    .header h1 { font-size: 14pt; margin: 4px 0; }
+    @media print { body { margin: 1cm; } }
+  </style>
+  </head><body>${paginas}
+  </body></html>`;
+
+  // Abre em nova janela: um documento por escola solicitante, cada um
+  // começando em página própria (imprime/salva tudo de uma vez, já separado).
+  const janela = window.open('', '_blank');
+  janela.document.write(html);
+  janela.document.close();
+  janela.print();
+  fecharModalMapaColeta();
+}
+
+document.getElementById('modal-mapa-coleta').addEventListener('click', function(e) {
+  if (e.target === this) fecharModalMapaColeta();
+});
+
+// ─── TERMOS DE DOAÇÃO EM LOTE (TERMO DE COLETA / TERMO DE ENTREGA) ────────────
+let _tdPedidosElegiveis = [];
+
+function tdPodeImprimir(p) {
+  return !(usuarioLogado?.isComissao && usuarioLogado?.divisao !== 'GEADM') && (p.termoAssinado || usuarioLogado?.isAdmin || usuarioLogado?.isGre || usuarioLogado?.isComissao);
+}
+
+function tdTipoAtual() {
+  const el = document.querySelector('input[name="td-tipo"]:checked');
+  return el ? el.value : 'coleta';
+}
+
+function abrirModalTermosDoacao() {
+  _tdPedidosElegiveis = remPedidos.filter(p => (p.status === 'aprovado' || p.status === 'confirmado') && tdPodeImprimir(p));
+  const radioColeta = document.querySelector('input[name="td-tipo"][value="coleta"]');
+  if (radioColeta) radioColeta.checked = true;
+  tdRenderLista();
+  document.getElementById('modal-termos-doacao').style.display = 'flex';
+}
+
+function tdRenderLista() {
+  const tipo = tdTipoAtual();
+  const lista = document.getElementById('td-lista-pedidos');
+  lista.innerHTML = _tdPedidosElegiveis.length === 0
+    ? '<p style="color:var(--gray-60);font-size:13px;padding:8px;">Nenhum pedido disponível para gerar termo.</p>'
+    : _tdPedidosElegiveis.map(p => {
+        const gre = tipo === 'coleta' ? (p.greOfertante || '') : (p.greSolicitante || '');
+        return `
+      <label data-gre="${gre}" style="display:flex;align-items:flex-start;gap:10px;padding:8px;border-bottom:1px solid var(--gray-20);cursor:pointer;">
+        <input type="checkbox" value="${p.id}" style="margin-top:3px;">
+        <div style="font-size:12px;">
+          <div style="font-weight:600;">${p.protocolo} <span style="font-weight:400;color:var(--gray-60);">— ${p.status === 'confirmado' ? 'Confirmado' : 'Aprovado'}</span></div>
+          <div style="color:var(--gray-60);">${p.escolaOfertante} → ${p.escolaSolicitante}</div>
+          <div>${p.itens.map(i=>`${i.titulo} (${i.qtd} un.)`).join(' | ')}</div>
+        </div>
+      </label>`;
+      }).join('');
+
+  const greSelect = document.getElementById('td-filtro-gre');
+  const gres = [...new Set(_tdPedidosElegiveis.map(p => tipo === 'coleta' ? p.greOfertante : p.greSolicitante).filter(g => g !== undefined && g !== null && g !== ''))]
+    .sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0));
+  greSelect.innerHTML = '<option value="">Todas</option>' + gres.map(g => `<option value="${g}">GRE ${g}ª</option>`).join('');
+}
+
+function tdMudarTipo() {
+  tdRenderLista();
+}
+
+function tdFiltrarPorGre() {
+  const greEscolhida = document.getElementById('td-filtro-gre').value;
+  document.querySelectorAll('#td-lista-pedidos label').forEach(label => {
+    const mostra = !greEscolhida || label.dataset.gre === greEscolhida;
+    label.style.display = mostra ? 'flex' : 'none';
+  });
+}
+
+function tdSelecionarTodos() {
+  document.querySelectorAll('#td-lista-pedidos label').forEach(label => {
+    if (label.style.display !== 'none') {
+      const cb = label.querySelector('input[type=checkbox]');
+      if (cb) cb.checked = true;
+    }
+  });
+}
+
+function tdLimparSelecao() {
+  document.querySelectorAll('#td-lista-pedidos input[type=checkbox]').forEach(cb => cb.checked = false);
+}
+
+function fecharModalTermosDoacao() {
+  document.getElementById('modal-termos-doacao').style.display = 'none';
+}
+
+document.getElementById('modal-termos-doacao').addEventListener('click', function(e) {
+  if (e.target === this) fecharModalTermosDoacao();
+});
+
+function tdBuscarCodigo(item) {
+  if (!item) return '';
+  const mat = PNLD2026[item.mat];
+  if (!mat) return item.codigo || '';
+  const livros = mat.livrosPorSerie ? getLivrosPorSerie(item.mat, item.serie || '') : (mat.livros || []);
+  const encontrado = livros.find(l => l.nome === item.titulo || item.titulo?.startsWith(l.nome));
+  return encontrado?.codigo || item.codigo || '';
+}
+
+// Monta uma página (um termo) para um grupo de pedidos da mesma escola.
+// tipo 'coleta'  -> escola na condição de DOADORA, SEE-PB como RESPONSÁVEL DO TRANSPORTE (agrupado por escola ofertante)
+// tipo 'entrega' -> escola na condição de RECEBEDORA, SEE-PB como RESPONSÁVEL PELA ENTREGA (agrupado por escola solicitante)
+function tdMontarPagina(grupo, tipo, idx) {
+  const dataHoje = new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' });
+  const base = grupo[0];
+  const isColeta = tipo === 'coleta';
+
+  const protocolos = grupo.map(p => p.protocolo || `REM-${new Date().getFullYear()}-${String(p.id).padStart(6,'0')}`).join(', ');
+  const itens = grupo.flatMap(p => (p.itens && p.itens.length > 0 ? p.itens : [{ titulo: p.titulo, qtd: p.qtd, serie: p.serie, mat: p.mat }]));
+  const minLinhas = Math.max(itens.length, 5);
+
+  const linhasTabela = Array.from({length: minLinhas}, (_, i) => {
+    const item = itens[i];
+    const cod = item ? tdBuscarCodigo(item) : '';
+    return `
+    <tr>
+      <td style="border:1px solid #ccc;padding:5px 8px;text-align:center;width:35px;">${i+1}</td>
+      <td style="border:1px solid #ccc;padding:5px 8px;height:25px;">${item ? (item.titulo || '') : ''}</td>
+      <td style="border:1px solid #ccc;padding:5px 8px;font-size:10pt;">${item ? (item.serie || '') : ''}</td>
+      <td style="border:1px solid #ccc;padding:5px 8px;font-family:monospace;font-size:9.5pt;">${cod}</td>
+      <td style="border:1px solid #ccc;padding:5px 8px;text-align:center;width:55px;">${item ? (item.qtd || '') : ''}</td>
+    </tr>`;
+  }).join('');
+
+  const titulo         = isColeta ? 'TERMO DE COLETA' : 'TERMO DE ENTREGA';
+  const escolaNome      = isColeta ? base.escolaOfertante : base.escolaSolicitante;
+  const escolaInep      = isColeta ? base.inepOfertante   : base.inepSolicitante;
+  const condicaoEscola  = isColeta ? 'DOADORA' : 'RECEBEDORA';
+  const acaoEscola      = isColeta ? 'disponibiliza' : 'recebe';
+  const preposicao      = isColeta ? 'para a' : 'da';
+  const condicaoSee     = isColeta ? 'RESPONSÁVEL DO TRANSPORTE' : 'RESPONSÁVEL PELA ENTREGA';
+  const declaracaoEscola = isColeta
+    ? 'A escola doadora declara que os exemplares acima relacionados estão disponíveis para remanejamento'
+    : 'A escola recebedora declara ter recebido os exemplares acima relacionados';
+  const declaracaoSee = isColeta
+    ? 'o responsável do transporte declara estar de acordo com o recebimento dos materiais'
+    : 'a SEE-PB, na condição de responsável pela entrega, declara ter entregado os materiais nas condições descritas';
+
+  return `
+  <div style="${idx > 0 ? 'page-break-before:always;' : ''}max-width:760px;margin:0 auto;font-family:'Times New Roman',serif;color:#000;font-size:12pt;line-height:1.55;padding:20px 0;">
+
+    <div style="text-align:center;margin-bottom:14px;">
+      <img src="${LOGO_PB}" style="width:145px;max-height:95px;object-fit:contain;margin-bottom:8px;">
+      <div style="font-weight:700;font-size:14pt;">GOVERNO DO ESTADO DA PARAÍBA</div>
+      <div style="font-weight:700;font-size:13pt;">SECRETARIA DE ESTADO DA EDUCAÇÃO</div>
+    </div>
+
+    <hr style="border:0;border-top:1px solid #333;margin:12px 0 18px;">
+
+    <div style="text-align:center;margin-bottom:18px;">
+      <div style="font-weight:700;font-size:15pt;">${titulo}</div>
+      <div style="font-size:11pt;margin-top:3px;">PROTOCOLO: ${protocolos}</div>
+    </div>
+
+    <p style="text-align:justify;">
+      Pelo presente instrumento, a escola <strong>${escolaNome || '—'}</strong>,
+      INEP <strong>${escolaInep || '—'}</strong>, na condição de
+      <strong>${condicaoEscola}</strong>, ${acaoEscola} os materiais didáticos abaixo
+      relacionados ${preposicao} <strong>SEE-PB</strong>, na condição de
+      <strong>${condicaoSee}</strong>, para fins de remanejamento de livros do PNLD.
+    </p>
+
+    <p><strong>Data:</strong> ${dataHoje}</p>
+
+    <table style="width:100%;border-collapse:collapse;margin:16px 0;">
+      <thead>
+        <tr>
+          <th style="border:1px solid #ccc;padding:6px 8px;text-align:center;width:35px;">ITEM</th>
+          <th style="border:1px solid #ccc;padding:6px 8px;text-align:left;">LIVRO</th>
+          <th style="border:1px solid #ccc;padding:6px 8px;text-align:left;">SÉRIE</th>
+          <th style="border:1px solid #ccc;padding:6px 8px;text-align:left;">CÓDIGO</th>
+          <th style="border:1px solid #ccc;padding:6px 8px;text-align:center;width:55px;">QTDE</th>
+        </tr>
+      </thead>
+      <tbody>${linhasTabela}</tbody>
+      <tfoot>
+        <tr>
+          <td colspan="4" style="border:1px solid #ccc;padding:6px 8px;text-align:right;font-weight:700;">TOTAL DE LIVROS</td>
+          <td style="border:1px solid #ccc;padding:6px 8px;text-align:center;font-weight:700;">${itens.reduce((s,i)=>s+(parseInt(i.qtd)||0),0)}</td>
+        </tr>
+      </tfoot>
+    </table>
+
+    <p style="text-align:justify;">${declaracaoEscola}, e ${declaracaoSee}.</p>
+
+    <p style="text-align:justify;">
+      O presente termo é firmado eletronicamente pelas partes, ficando
+      registradas neste documento as respectivas datas e horários das
+      assinaturas.
+    </p>
+
+    <div style="margin-top:28px;border-top:1px solid #333;padding-top:12px;">
+      <div style="text-align:center;font-weight:700;font-size:12pt;margin-bottom:18px;">
+        ASSINATURAS
+      </div>
+      <table style="width:100%;border-collapse:collapse;">
+        <tr>
+          <td style="width:48%;padding:8px 12px;text-align:center;vertical-align:bottom;">
+            <div style="height:45px;"></div>
+            <div style="border-top:1px solid #333;padding-top:6px;font-weight:700;">
+              ${escolaNome || (isColeta ? 'Escola Doadora' : 'Escola Recebedora')}
+            </div>
+            <div style="font-size:10.5pt;margin-top:3px;">
+              INEP: ${escolaInep || '—'}
+            </div>
+          </td>
+          <td style="width:4%;"></td>
+          <td style="width:48%;padding:8px 12px;text-align:center;vertical-align:bottom;">
+            <div style="height:45px;"></div>
+            <div style="border-top:1px solid #333;padding-top:6px;font-weight:700;">
+              ${condicaoSee}
+            </div>
+            <div style="font-size:10.5pt;margin-top:3px;">
+              Matrícula: ______________
+            </div>
+          </td>
+        </tr>
+      </table>
+    </div>
+
+    <br>
+    <hr>
+    <p style="font-size:10px;color:#555;text-align:center;">
+      Gerência Operacional de Acompanhamento e Desenvolvimento da Gestão Pedagógica. GOADGP<br>
+      Secretaria de Educação – SEE PB<br>
+      Centro Administrativo Integrado – Bloco 1 – Térreo - CEP: 58015-900<br>
+      João Pessoa/PB. Tel.: 3612-5645 / 99150-9280
+    </p>
+  </div>`;
+}
+
+async function gerarTermosDoacaoSelecionados() {
+  const tipo = tdTipoAtual();
+  const selecionados = [...document.querySelectorAll('#td-lista-pedidos input[type=checkbox]:checked')]
+    .map(cb => _tdPedidosElegiveis.find(p => p.id === parseInt(cb.value)))
+    .filter(Boolean);
+
+  if (selecionados.length === 0) { alert('Selecione pelo menos um pedido.'); return; }
+
+  // Agrupa por escola: coleta -> escola ofertante (quem disponibiliza os livros);
+  // entrega -> escola solicitante (quem recebe os livros)
+  const grupos = {};
+  selecionados.forEach(p => {
+    const chave = tipo === 'coleta' ? (p.inepOfertante || p.escolaOfertante) : (p.inepSolicitante || p.escolaSolicitante);
+    if (!grupos[chave]) grupos[chave] = [];
+    grupos[chave].push(p);
+  });
+
+  const listaGrupos = Object.values(grupos).sort((a, b) => {
+    const nomeA = tipo === 'coleta' ? a[0].escolaOfertante : a[0].escolaSolicitante;
+    const nomeB = tipo === 'coleta' ? b[0].escolaOfertante : b[0].escolaSolicitante;
+    return (nomeA || '').localeCompare(nomeB || '', 'pt-BR');
+  });
+
+  const paginasHtml = listaGrupos.map((grupo, idx) => tdMontarPagina(grupo, tipo, idx)).join('');
+
+  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
+  <title>${tipo === 'coleta' ? 'Termo de Coleta' : 'Termo de Entrega'}</title>
+  <style>
+    body{font-family:'Times New Roman',serif;font-size:12pt;color:#000;padding:0 40px;line-height:1.6;}
+    table{width:100%;border-collapse:collapse;}
+    img{max-height:80px;object-fit:contain;}
+    @media print{button{display:none;}}
+  </style></head>
+  <body>${paginasHtml}</body></html>`;
+
+  const janela = window.open('', '_blank');
+  janela.document.write(html);
+  janela.document.close();
+  janela.print();
+  fecharModalTermosDoacao();
+}
+
+function abrirModalAceiteAdmin(id) {
+  _aceitePedidoId = id;
+  const p = remPedidos.find(x => x.id === id);
+  if (!p) return;
+  document.getElementById('aceite-pedido-info').innerHTML = `
+    <div style="font-weight:700;">${p.protocolo}</div>
+    <div style="margin-top:4px;font-size:12px;color:var(--gray-60);">${p.escolaSolicitante} → ${p.escolaOfertante}</div>
+    <div style="margin-top:4px;font-size:12px;">${p.itens.map(i=>`${i.titulo} (${i.qtd} un.)`).join(' | ')}</div>
+  `;
+  document.getElementById('aceite-error').style.display = 'none';
+  document.getElementById('modal-aceite-admin').style.display = 'flex';
+}
+
+function fecharModalAceiteAdmin() {
+  document.getElementById('modal-aceite-admin').style.display = 'none';
+  _aceitePedidoId = null;
+}
+
+async function adminAceitarPedido(transporte = 'geadm') {
+  if (!_aceitePedidoId) return;
+  const p = remPedidos.find(x => x.id === _aceitePedidoId);
+  if (!p) return;
+
+  const errEl = document.getElementById('aceite-error');
+
+  // Busca todos os livros de uma vez
+  const livroIds = p.itens.filter(i => i.livro_id).map(i => i.livro_id);
+  let livrosMap = {};
+  if (livroIds.length > 0) {
+    const livros = await sbGet('livros_sobrando', `id=in.(${livroIds.join(',')})&select=id,qtd,ativo`);
+    (livros||[]).forEach(l => { livrosMap[l.id] = l; });
+
+    // Valida estoque
+    for (const item of p.itens) {
+      if (!item.livro_id) continue;
+      const l = livrosMap[item.livro_id];
+      if (l && l.ativo === false) {
+        errEl.style.display = '';
+        errEl.textContent = `"${item.titulo}" já foi totalmente distribuído.`;
+        return;
+      }
+      if (l && l.qtd !== null && l.qtd < item.qtd) {
+        errEl.style.display = '';
+        errEl.textContent = `Estoque insuficiente para "${item.titulo}": disponível ${l.qtd}, solicitado ${item.qtd}.`;
+        return;
+      }
+    }
+  }
+  errEl.style.display = 'none';
+
+  // Aceita e define transporte
+  await sbPatch('pedidos_remanejamento', `id=eq.${_aceitePedidoId}`, {
+    status: 'aprovado', transporte, gre_responsavel: p.greSolicitante || null
+  });
+
+  // Atualiza livros e estatísticas em paralelo
+  const patches = [];
+  let qtdOfertante = 0, qtdSolicitante = 0;
+
+  for (const item of p.itens) {
+    qtdOfertante += item.qtd;
+    qtdSolicitante += item.qtd;
+    if (item.livro_id) {
+      const l = livrosMap[item.livro_id];
+      const qtdAtual = l?.qtd || 0;
+      const novaQtd = qtdAtual - item.qtd;
+      patches.push(sbPatch('livros_sobrando', `id=eq.${item.livro_id}`,
+        novaQtd <= 0 ? { qtd: 0, ativo: false } : { qtd: novaQtd }));
+    }
+  }
+
+  // Busca estatísticas das duas escolas de uma vez
+  const [estOfArr, estSolArr] = await Promise.all([
+    sbGet('estatisticas_escolas', `inep=eq.${p.inepOfertante}&select=livros_enviados`),
+    sbGet('estatisticas_escolas', `inep=eq.${p.inepSolicitante}&select=livros_recebidos`)
+  ]);
+
+  patches.push(sbPatch('estatisticas_escolas', `inep=eq.${p.inepOfertante}`,
+    { livros_enviados: (estOfArr?.[0]?.livros_enviados || 0) + qtdOfertante }));
+  patches.push(sbPatch('estatisticas_escolas', `inep=eq.${p.inepSolicitante}`,
+    { livros_recebidos: (estSolArr?.[0]?.livros_recebidos || 0) + qtdSolicitante }));
+
+  await Promise.all(patches);
+
+  fecharModalAceiteAdmin();
+  const scrollY = window.scrollY;
+  await remCarregarPedidos();
+  window.scrollTo(0, scrollY);
+}
+
+async function remAtualizarPedido(id, status) {
+  const comissaoOfertante = usuarioLogado?.isComissao && usuarioLogado?.divisao !== 'GEADM';
+  if (status === 'aprovado' && (usuarioLogado?.isAdmin || comissaoOfertante)) {
+    abrirModalAceiteAdmin(id);
+    return;
+  }
+  await sbPatch('pedidos_remanejamento', `id=eq.${id}`, { status });
+  await remCarregarPedidos();
+}
+
+async function remRenderHistorico() {
+  document.getElementById('hist-lista').innerHTML = '<div style="padding:30px;text-align:center;color:var(--gray-60);">Carregando...</div>';
+  const data = await sbGet('pedidos_remanejamento', 'status=neq.pendente&order=id.asc&select=*,livros_sobrando(titulo,mat,serie),solicitante:escolas!pedidos_remanejamento_inep_solicitante_fkey(nome),ofertante:escolas!pedidos_remanejamento_inep_ofertante_fkey(nome)');
+  const myInep=usuarioLogado?.inep, isAdmin=usuarioLogado?.isAdmin;
+  const todos=(data||[]).map(p=>({id:p.id, protocolo:p.protocolo,titulo:p.livros_sobrando?.titulo||'',mat:p.livros_sobrando?.mat||'',serie:p.livros_sobrando?.serie||'',qtd:p.qtd,status:p.status,escolaSolicitante:p.solicitante?.nome||p.inep_solicitante,escolaOfertante:p.ofertante?.nome||p.inep_ofertante,inepSolicitante:p.inep_solicitante}));
+  const lista=isAdmin?todos:todos.filter(p=>p.inepSolicitante===myInep);
+  document.getElementById('hist-count').textContent=lista.length+' registros';
+  const STATUS={aprovado:{label:'Aprovado',bg:'#d1fae5',color:'#065f46'},recusado:{label:'Recusado',bg:'#ffe4e6',color:'#be123c'},confirmado:{label:'Confirmado',bg:'#f0fdf4',color:'#14532d'}};
+  if(lista.length===0){document.getElementById('hist-lista').innerHTML=`<div style="padding:40px 20px;text-align:center;color:var(--gray-60);"><i class="ri-history-line" style="font-size:36px;opacity:0.3;display:block;margin-bottom:10px;"></i><p>Nenhum histórico ainda.</p></div>`;return;}
+  document.getElementById('hist-lista').innerHTML=`<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12.5px;"><thead style="background:var(--gray-10);"><tr><th style="padding:10px 16px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Protocolo</th><th style="padding:10px 16px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Livro</th><th style="padding:10px 16px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Solicitante</th><th style="padding:10px 16px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Ofertante</th><th style="padding:10px 16px;text-align:center;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Resultado</th>${isAdmin?'<th style="padding:10px 16px;text-align:center;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Ação</th>':''}</tr></thead><tbody>${lista.map((p,i)=>{const s=STATUS[p.status]||{label:p.status,bg:'#f3f4f6',color:'#374151'};return `<tr style="${i%2===1?'background:rgba(0,0,0,.015)':''}"><td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);font-family:monospace;font-weight:700;">${p.protocolo}</td><td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);"><div style="font-weight:600;">${p.titulo}</div><div style="font-size:11px;color:var(--gray-60);">${p.mat} · ${p.serie} · ${p.qtd} un.</div></td><td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);font-size:12px;">${p.escolaSolicitante}</td><td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);font-size:12px;color:var(--gray-80);">${p.escolaOfertante}</td><td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);text-align:center;"><span style="padding:4px 10px;border-radius:3px;font-size:11px;font-weight:600;background:${s.bg};color:${s.color};">${s.label}</span></td>${isAdmin?`<td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);text-align:center;"><div style="display:flex;gap:4px;justify-content:center;">${p.status==='recusado'?`<button onclick="remReativarPedido(${p.id})" class="btn-sm-action" style="color:#065f46;" title="Reativar pedido"><i class="ri-refresh-line"></i></button>`:''}<button onclick="remApagarPedido(${p.id})" class="btn-sm-action" style="color:#cc2222;" title="Apagar"><i class="ri-delete-bin-line"></i></button></div></td>`:''}</tr>`;}).join('')}</tbody></table></div>`;
+}
+
+// Mostrar/ocultar aba Histórico conforme perfil
+function remAjustarAbaHistorico() {
+  const btn = document.getElementById('rem-tab-historico');
+  if (btn) btn.style.display = (usuarioLogado?.isAdmin || usuarioLogado?.isGre) ? '' : 'none';
+}
+
+// ─── ADMIN MOCK ───────────────────────────────────────────────────────────────
+const ADMIN_INEP  = 'admin';
+const ADMIN_SENHA = 'admin123';
+
+
+// ─── RESERVA TÉCNICA — ESTADO ─────────────────────────────────────────────────
+let rtPedidos = [];
+let rtNextId = 1;
+
+// Carrega pedidos de reserva do Supabase
+async function rtCarregarPedidos() {
+  const data = await sbGet('pedidos_reserva', 'order=id.asc&select=*,escolas(nome,cidade)');
+  rtPedidos = (data || []).map(p => ({
+    id: p.id, protocolo: p.protocolo,
+    inep: p.inep, escola: p.escolas?.nome || p.inep,
+    municipio: p.escolas?.cidade || '', gre: '', estado: 'Paraíba',
+    titulo: p.titulo, componente: p.mat, serie: p.serie, codigo: p.codigo, tipo: p.tipo,
+    itens: p.itens || null,
+    qtd: p.qtd,
+    dataSolicitacao: new Date(p.data).toLocaleDateString('pt-BR'),
+    status: p.status
+  }));
+}
+
+// Agrupa as linhas (1 por livro) em um pedido por protocolo
+function rtAgrupar(lista) {
+  const mapa = new Map();
+  lista.forEach(p => {
+    const k = p.protocolo || ('id' + p.id);
+    if (!mapa.has(k)) mapa.set(k, { ...p, ids: [], itensGrupo: [], qtd: 0 });
+    const g = mapa.get(k);
+    g.ids.push(p.id);
+    g.itensGrupo.push({ titulo: p.titulo, componente: p.componente, serie: p.serie, qtd: p.qtd });
+    g.qtd += parseInt(p.qtd) || 0;
+  });
+  return [...mapa.values()];
+}
+function rtLivrosHtml(p) {
+  return p.itensGrupo.map(i => `<div style="margin-bottom:4px;">
+    <div style="font-weight:600;color:var(--gray-90);">${i.titulo} <span style="font-family:monospace;color:var(--gray-70);">×${i.qtd}</span></div>
+    <div style="font-size:11px;color:var(--gray-60);">${i.componente} · ${i.serie}</div></div>`).join('');
+}
+
+const STATUS_CONFIG = {
+  solicitado:    { label: 'Solicitado',         color: '#1351b4', bg: '#dbeafe', icon: 'ri-file-text-line' },
+  em_separacao:  { label: 'Em separação',       color: '#92400e', bg: '#fef3c7', icon: 'ri-archive-2-line' },
+  saiu_entrega:  { label: 'Saiu para entrega',  color: '#0f766e', bg: '#ccfbf1', icon: 'ri-truck-line' },
+  entregue:      { label: 'Entregue',           color: '#065f46', bg: '#d1fae5', icon: 'ri-checkbox-circle-fill' },
+};
+
+const STATUS_ORDEM = ['solicitado', 'em_separacao', 'saiu_entrega', 'entregue'];
+
+// ─── RESERVA TÉCNICA — LIVROS DISPONÍVEIS (informativo, popup) ────────────────
+// Tabela no Supabase: reserva_disponiveis (codigo, titulo, mat, serie, tipo, etapa, qtd, ativo)
+let rtDispLista = [];
+let rtDispErro = '';
+
+async function rtDispTotais() {
+  const d = await sbGetAll('reserva_disponiveis', 'ativo=eq.true&select=qtd,etapa');
+  if (!Array.isArray(d)) return;
+  const soma = e => d.filter(x => x.etapa === e).reduce((a, x) => a + (Number(x.qtd) || 0), 0);
+  document.getElementById('rt-stat-ai').textContent = soma('Anos Iniciais');
+  document.getElementById('rt-stat-af').textContent = soma('Anos Finais');
+}
+
+function rtDispFechar() { document.getElementById('modal-rt-disp').style.display = 'none'; }
+document.getElementById('modal-rt-disp').addEventListener('click', function(e) { if (e.target === this) rtDispFechar(); });
+
+async function rtDispAbrir() {
+  document.getElementById('modal-rt-disp').style.display = 'flex';
+  document.getElementById('rtd-lista').innerHTML = '<div style="padding:30px;text-align:center;color:var(--gray-60);">Carregando...</div>';
+  const data = await sbGetAll('reserva_disponiveis', 'ativo=eq.true&order=titulo.asc,serie.asc&select=*');
+  if (!Array.isArray(data)) { rtDispErro = (data && data.message) ? data.message : 'Erro ao carregar a lista.'; rtDispLista = []; }
+  else { rtDispErro = ''; rtDispLista = data; }
+  const sm = document.getElementById('rtd-mat'), v = sm.value;
+  sm.innerHTML = '<option value="">Todos os componentes</option>' + [...new Set(rtDispLista.map(x => x.mat).filter(Boolean))].sort().map(m => `<option value="${dzEsc(m)}">${dzEsc(m)}</option>`).join('');
+  sm.value = v;
+  rtDispRender();
+  rtDispTotais();
+}
+
+function rtDispRender() {
+  const el = document.getElementById('rtd-lista');
+  if (rtDispErro) {
+    el.innerHTML = `<div style="padding:24px 20px;color:#991b1b;font-size:13px;">${dzEsc(rtDispErro)}<br><span style="color:var(--gray-70);">Verifique se a tabela <b>reserva_disponiveis</b> foi criada no Supabase.</span></div>`;
+    return;
+  }
+  const termo = (document.getElementById('rtd-busca')?.value || '').trim().toLowerCase();
+  const mat = document.getElementById('rtd-mat')?.value || '';
+  const tipo = document.getElementById('rtd-tipo')?.value || '';
+  const lista = rtDispLista.filter(x =>
+    (!termo || String(x.titulo || '').toLowerCase().includes(termo) || String(x.codigo || '').toLowerCase().includes(termo)) &&
+    (!mat || x.mat === mat) && (!tipo || x.tipo === tipo));
+  if (lista.length === 0) {
+    el.innerHTML = `<div style="padding:40px 20px;text-align:center;color:var(--gray-60);font-size:13px;">${rtDispLista.length ? 'Nenhum livro encontrado com esses filtros.' : 'Nenhum livro disponível no momento.'}</div>`;
+    return;
+  }
+  const th = 'text-align:left;padding:5px 12px;font-size:11px;color:var(--gray-70);border-bottom:1px solid var(--gray-30);background:var(--gray-10);';
+  const td = 'padding:5px 12px;font-size:12px;border-bottom:1px solid var(--gray-20);';
+  const secao = (nome, itens) => {
+    if (itens.length === 0) return '';
+    const total = itens.reduce((a, x) => a + (Number(x.qtd) || 0), 0);
+    return `<div style="padding:12px 20px 4px;display:flex;align-items:baseline;justify-content:space-between;">
+        <span style="font-weight:700;font-size:13px;color:var(--gray-90);">${nome}</span>
+        <span style="font-size:11.5px;color:var(--gray-60);">${itens.length} título${itens.length !== 1 ? 's' : ''} · ${total} exemplares</span></div>
+      <table style="width:100%;border-collapse:collapse;"><thead><tr>
+        <th style="${th}">Título</th><th style="${th}">Série</th><th style="${th}">Tipo</th><th style="${th}">Código</th><th style="${th}text-align:right;">Disp.</th></tr></thead>
+        <tbody>${itens.map(x => `<tr>
+          <td style="${td}font-weight:600;">${dzEsc(x.titulo)}</td>
+          <td style="${td}white-space:nowrap;">${dzEsc((x.serie || '').replace(' - E. Fundamental', ''))}</td>
+          <td style="${td}">${x.tipo === 'MP' ? 'Manual prof.' : 'Estudante'}</td>
+          <td style="${td}font-family:monospace;font-size:11px;">${dzEsc(x.codigo || '')}</td>
+          <td style="${td}text-align:right;font-weight:700;color:#065f46;">${dzEsc(x.qtd ?? '')}</td></tr>`).join('')}</tbody></table>`;
+  };
+  el.innerHTML = secao('Anos Iniciais', lista.filter(x => x.etapa === 'Anos Iniciais'))
+    + secao('Anos Finais', lista.filter(x => x.etapa === 'Anos Finais'))
+    + secao('Volume Único (outros)', lista.filter(x => x.etapa !== 'Anos Iniciais' && x.etapa !== 'Anos Finais'));
+}
+
+// ─── RESERVA TÉCNICA — VIEWS ──────────────────────────────────────────────────
+function rtAtualizarView() {
+  rtDispTotais();
+  const isAdmin = usuarioLogado && usuarioLogado.isAdmin;
+  document.getElementById('rt-escola-view').style.display = isAdmin ? 'none' : '';
+  document.getElementById('rt-admin-view').style.display  = isAdmin ? ''     : 'none';
+  rtCarregarPedidos().then(() => {
+    if (isAdmin) admRenderLista('todos');
+    else { rtPreencherCabecalho(); rtRenderMeusPedidos(); }
+  });
+}
+
+function rtPreencherCabecalho() {
+  if (!usuarioLogado) return;
+  const e = usuarioLogado;
+  document.getElementById('rt-cabecalho-grid').innerHTML = `
+    <div class="entity-field"><div class="field-label">Código INEP</div><div class="field-value">${e.inep}</div></div>
+    <div class="entity-field"><div class="field-label">Nome da Escola</div><div class="field-value bold">${e.nome}</div></div>
+    <div class="entity-field"><div class="field-label">Município / UF</div><div class="field-value">${e.municipio}</div></div>
+    <div class="entity-field"><div class="field-label">GRE</div><div class="field-value">${e.gre || 'GRE 1ª João Pessoa'}</div></div>
+    <div class="entity-field"><div class="field-label">Estado</div><div class="field-value">${e.estado || 'Paraíba'}</div></div>
+    <div class="entity-field"><div class="field-label">Data</div><div class="field-value">${new Date().toLocaleDateString('pt-BR')}</div></div>
+  `;
+}
+
+function rtRenderMeusPedidos() {
+  if (!usuarioLogado) return;
+  const meus = rtAgrupar(rtPedidos.filter(p => p.inep === usuarioLogado.inep));
+  const badge = document.getElementById('rt-count-badge');
+  badge.textContent = meus.length + ' pedido' + (meus.length !== 1 ? 's' : '');
+  const el = document.getElementById('rt-lista-escola');
+  if (meus.length === 0) {
+    el.innerHTML = `<div style="padding:50px 20px;text-align:center;color:var(--gray-60);">
+      <i class="ri-inbox-line" style="font-size:40px;opacity:0.3;display:block;margin-bottom:12px;"></i>
+      <p style="font-weight:600;color:var(--gray-80);margin-bottom:6px;">Nenhum pedido realizado</p>
+      <p style="font-size:13px;">Clique em "Novo Pedido" para solicitar livros.</p></div>`;
+    return;
+  }
+  el.innerHTML = `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+    <thead style="background:var(--gray-10);">
+      <tr>
+        <th style="padding:10px 16px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--gray-80);">Protocolo</th>
+        <th style="padding:10px 16px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--gray-80);">Livro</th>
+        <th style="padding:10px 16px;text-align:center;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--gray-80);">Qtde.</th>
+        <th style="padding:10px 16px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--gray-80);">Data</th>
+        <th style="padding:10px 16px;text-align:center;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--gray-80);">Status</th>
+        <th style="padding:10px 16px;text-align:right;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--gray-80);">Ações</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${meus.map((p,i) => {
+        const s = STATUS_CONFIG[p.status];
+        return `<tr style="${i%2===1?'background:rgba(0,0,0,.015)':''}">
+          <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);font-family:monospace;font-weight:700;color:var(--gray-90);">${p.protocolo}</td>
+          <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);">${rtLivrosHtml(p)}</td>
+          <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);text-align:center;font-family:monospace;font-weight:700;">${p.qtd}</td>
+          <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);color:var(--gray-80);font-size:12px;">${p.dataSolicitacao}</td>
+          <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);text-align:center;">
+            <span style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:3px;font-size:11px;font-weight:600;background:${s.bg};color:${s.color};">
+              <i class="${s.icon}"></i>${s.label}
+            </span>
+          </td>
+          <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);text-align:right;">
+            <div style="display:flex;align-items:center;justify-content:flex-end;gap:4px;">
+              <button class="btn-sm-action" title="Rastrear" onclick="abrirRastreamento(${p.id})"><i class="ri-map-pin-time-line"></i></button>
+              <button class="btn-sm-action" title="Comprovante" onclick="abrirComprovante(${p.id})"><i class="ri-file-text-line"></i></button>
+              ${p.status === 'solicitado' ? `<button class="btn-sm-action" title="Cancelar pedido" onclick="rtCancelarPedido(${p.id})" style="color:#cc2222;"><i class="ri-delete-bin-line"></i></button>` : ''}
+            </div>
+          </td>
+        </tr>`;
+      }).join('')}
+    </tbody>
+  </table></div>`;
+}
+
+function rtFiltroPedido(id) {
+  const p = rtPedidos.find(x => x.id === id);
+  return p && p.protocolo ? `protocolo=eq.${encodeURIComponent(p.protocolo)}` : `id=eq.${id}`;
+}
+
+async function rtCancelarPedido(id) {
+  if (!confirm('Cancelar este pedido? Esta ação não pode ser desfeita.')) return;
+  await sbDelete('pedidos_reserva', rtFiltroPedido(id));
+  await rtCarregarPedidos();
+  rtRenderMeusPedidos();
+}
+
+// ─── ADMIN LISTA ──────────────────────────────────────────────────────────────
+let admFiltro = 'todos';
+function admShowTab(tab) {
+  admFiltro = tab;
+  ['todos','pendentes','entregues'].forEach(t => {
+    document.getElementById('adm-tab-'+t).classList.toggle('active', t === tab);
+  });
+  admRenderLista(tab);
+}
+
+function admRenderLista(filtro) {
+  const lista = rtAgrupar(rtPedidos.filter(p =>
+    filtro === 'todos'     ? true :
+    filtro === 'pendentes' ? p.status !== 'entregue' :
+    p.status === 'entregue'
+  ));
+  document.getElementById('adm-count-badge').textContent = lista.length + ' pedido' + (lista.length !== 1 ? 's' : '');
+  const el = document.getElementById('rt-lista-admin');
+  if (lista.length === 0) {
+    el.innerHTML = `<div style="padding:50px 20px;text-align:center;color:var(--gray-60);">
+      <i class="ri-inbox-line" style="font-size:40px;opacity:0.3;display:block;margin-bottom:12px;"></i>
+      <p style="font-size:14px;">Nenhum pedido encontrado.</p></div>`;
+    return;
+  }
+  el.innerHTML = `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+    <thead style="background:var(--gray-10);">
+      <tr>
+        <th style="padding:10px 16px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--gray-80);">#</th>
+        <th style="padding:10px 16px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--gray-80);">Protocolo</th>
+        <th style="padding:10px 16px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--gray-80);">Escola</th>
+        <th style="padding:10px 16px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--gray-80);">Livro</th>
+        <th style="padding:10px 16px;text-align:center;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--gray-80);">Qtde.</th>
+        <th style="padding:10px 16px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--gray-80);">Data</th>
+        <th style="padding:10px 16px;text-align:center;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--gray-80);">Status</th>
+        <th style="padding:10px 16px;text-align:right;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--gray-80);">Ações</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${lista.map((p,i) => {
+        const s = STATUS_CONFIG[p.status];
+        const idx = STATUS_ORDEM.indexOf(p.status);
+        const podeAvancar = idx < STATUS_ORDEM.length - 1;
+        return `<tr style="${i%2===1?'background:rgba(0,0,0,.015)':''}">
+          <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);color:var(--gray-60);font-size:12px;">${i+1}</td>
+          <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);font-family:monospace;font-weight:700;color:var(--gray-90);">${p.protocolo}</td>
+          <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);">
+            <div style="font-weight:600;color:var(--gray-90);font-size:12px;">${p.escola}</div>
+            <div style="font-size:11px;color:var(--gray-60);">INEP ${p.inep} · ${p.municipio}</div>
+          </td>
+          <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);">${rtLivrosHtml(p)}</td>
+          <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);text-align:center;font-family:monospace;font-weight:700;">${p.qtd}</td>
+          <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);color:var(--gray-80);font-size:12px;">${p.dataSolicitacao}</td>
+          <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);text-align:center;">
+            <span style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:3px;font-size:11px;font-weight:600;background:${s.bg};color:${s.color};">
+              <i class="${s.icon}"></i>${s.label}
+            </span>
+          </td>
+          <td style="padding:12px 16px;border-bottom:1px solid var(--gray-30);text-align:right;">
+            <div style="display:flex;align-items:center;justify-content:flex-end;gap:4px;">
+              <button class="btn-sm-action" title="Rastrear" onclick="abrirRastreamento(${p.id})"><i class="ri-map-pin-time-line"></i></button>
+              <button class="btn-sm-action" title="Comprovante" onclick="abrirComprovante(${p.id})"><i class="ri-file-text-line"></i></button>
+              ${podeAvancar ? `<button class="btn btn-primary" style="padding:5px 10px;font-size:11px;" onclick="admAvancarStatus(${p.id})"><i class="ri-arrow-right-circle-line"></i> Dar baixa</button>` : `<span style="font-size:11px;color:var(--gray-60);padding:5px 10px;">✓ Concluído</span>`}
+              <button class="btn-sm-action" title="Apagar" onclick="rtApagarPedido(${p.id})" style="color:#cc2222;"><i class="ri-delete-bin-line"></i></button>
+            </div>
+          </td>
+        </tr>`;
+      }).join('')}
+    </tbody>
+  </table></div>`;
+}
+
+async function rtApagarPedido(id) {
+  if (!confirm('Apagar este pedido de reserva técnica permanentemente?')) return;
+  await sbDelete('pedidos_reserva', rtFiltroPedido(id));
+  await rtCarregarPedidos();
+  admRenderLista(admFiltro);
+}
+
+async function admAvancarStatus(id) {
+  const p = rtPedidos.find(x => x.id === id);
+  if (!p) return;
+  const idx = STATUS_ORDEM.indexOf(p.status);
+  if (idx < STATUS_ORDEM.length - 1) {
+    const novoStatus = STATUS_ORDEM[idx + 1];
+    await sbPatch('pedidos_reserva', rtFiltroPedido(id), { status: novoStatus });
+    await rtCarregarPedidos();
+    admRenderLista(admFiltro);
+  }
+}
+
+// ─── CATÁLOGO PNLD 2026 ───────────────────────────────────────────────────────
+const SERIES_EM  = ['1ª série - E. Médio','2ª série - E. Médio','3ª série - E. Médio'];
+const SERIES_EM_VU = ['Volume Único - E. Médio'];
+const SERIES_EJA_INICIAIS = ['Etapas 1 e 2 - EJA'];
+const SERIES_EJA_FINAIS   = ['Etapas 3 e 4 - EJA'];
+const SERIES_EJA_EF56     = ['Etapas 5 e 6 - EJA'];
+const SERIES_EJA_EM78     = ['Etapas 7 e 8 - EJA'];
+const SERIES_EF = ['6º ano - E. Fundamental','7º ano - E. Fundamental','8º ano - E. Fundamental','9º ano - E. Fundamental'];
+const SERIES_AI = ['1º ano - E. Fundamental','2º ano - E. Fundamental','3º ano - E. Fundamental','4º ano - E. Fundamental','5º ano - E. Fundamental'];
+
+const PNLD2026 = {
+  'Matemática': {
+    series: [...SERIES_EM, ...SERIES_EM_VU, ...SERIES_AI, ...SERIES_EF, ...SERIES_EJA_INICIAIS, ...SERIES_EJA_FINAIS, ...SERIES_EJA_EF56, ...SERIES_EJA_EM78],
+    livrosPorSerie: {
+      'default_ai': [
+        { nome:'PRESENTE MAIS Matemática (Anos Iniciais)',                       codigo:'0016P230101020020' },
+        { nome:'BURITI MAIS Matemática (Anos Iniciais)',                         codigo:'0017P230101020020' },
+        { nome:'PITANGUÁ MAIS Matemática (Anos Iniciais)',                       codigo:'0018P230101020020' },
+        { nome:'COLEÇÃO DESAFIO - Matemática (Anos Iniciais)',                   codigo:'0019P230101020020' },
+        { nome:'UNIVERSO DAS DESCOBERTAS - Matemática (Anos Iniciais)',          codigo:'0050P230101020020' },
+        { nome:'ÁPIS MAIS - Matemática (Anos Iniciais)',                        codigo:'0056P230101020020' },
+        { nome:'DIÁLOGOS - Matemática (Anos Iniciais)',                          codigo:'0057P230101020020' },
+        { nome:'VIDA CRIANÇA - Matemática (Anos Iniciais)',                      codigo:'0075P230101020020' },
+        { nome:'DA ESCOLA PARA O MUNDO - Matemática (Anos Iniciais)',            codigo:'0082P230101020020' },
+        { nome:'BEM-ME-QUER MAIS Matemática (Anos Iniciais)',                    codigo:'0103P230101020020' },
+        { nome:'MATEMÁTICA BONJORNO (Anos Iniciais)',                            codigo:'0104P230101020020' },
+        { nome:'NOVO AKPALÔ Matemática (Anos Iniciais)',                         codigo:'0105P230101020020' },
+        { nome:'BONS AMIGOS Matemática (Anos Iniciais)',                         codigo:'0115P230101020020' },
+        { nome:'APRENDER JUNTOS Matemática (Anos Iniciais)',                     codigo:'0122P230101020020' },
+        { nome:'ENTRELAÇOS – Matemática (Anos Iniciais)',                        codigo:'0127P230101020020' },
+        { nome:'EU GOSTO – Matemática (Anos Iniciais)',                          codigo:'0137P230101020020' },
+        { nome:'A CONQUISTA - Matemática (Anos Iniciais)',                       codigo:'0142P230101020020' },
+        { nome:'PORTAIS DA MATEMÁTICA (Anos Iniciais)',                          codigo:'0145P230101020020' },
+        { nome:'AQUARELA Matemática Kits (Anos Iniciais)',                       codigo:'0151P230101020020' },
+      ],
+      'default_em': [
+        { nome:'MODERNA SuperAÇÃO! Matemática',                          codigo:'0014P260101202814' },
+        { nome:'MODERNA EM AÇÃO - Matemática',                           codigo:'0015P260101202814' },
+        { nome:'INTERAÇÃO MATEMÁTICA E SUAS TECNOLOGIAS',                codigo:'0068P260101202814' },
+        { nome:'IDENTIDADE SARAIVA',                                     codigo:'0086P260101202814' },
+        { nome:'SER PROTAGONISTA MATEMÁTICA E SUAS TECNOLOGIAS',         codigo:'0099P260101202814' },
+        { nome:'DO SEU JEITO',                                           codigo:'0111P260101202814' },
+        { nome:'Integrando Saberes Matemática',                          codigo:'0118P260101202814' },
+        { nome:'ENTRE SABERES: MATEMÁTICA E SUAS TECNOLOGIAS',           codigo:'0122P260101202814' },
+        { nome:'Nos dias de hoje',                                       codigo:'0131P260101202814' },
+        { nome:'MODERNA PLUS - Matemática Paiva',                        codigo:'0013P260101202814' },
+        { nome:'MATEMÁTICA POR TODA PARTE',                              codigo:'0039P260101202814' },
+        { nome:'INTERAÇÃO MATEMÁTICA - Editora do Brasil Vol. 1', codigo:'0068P260101202814' },
+        { nome:'INTERAÇÃO MATEMÁTICA - Editora do Brasil Vol. 2', codigo:'0068P260101202814' },
+        { nome:'INTERAÇÃO MATEMÁTICA - Editora do Brasil Vol. 3', codigo:'0068P260101202814' },
+      ],
+      'default_ef': [
+        { nome:'ARARIBÁ CONECTA - MATEMÁTICA',               codigo:'0020P240100020020' },
+        { nome:'DESAFIOS DA MATEMÁTICA COM ÊNIO SILVEIRA',   codigo:'0021P240100020020' },
+        { nome:'MATEMÁTICA - BIANCHINI',                     codigo:'0022P240100020020' },
+        { nome:'SUPERAÇÃO! MATEMÁTICA',                      codigo:'0023P240100020020' },
+        { nome:'JORNADAS: NOVOS CAMINHOS – MATEMÁTICA',      codigo:'0043P240100020020' },
+        { nome:'MATEMÁTICA E REALIDADE',                     codigo:'0044P240100020020' },
+        { nome:'TELÁRIS ESSENCIAL: MATEMÁTICA',              codigo:'0055P240100020020' },
+        { nome:'CONEXÕES & VIVÊNCIAS MATEMÁTICA',            codigo:'0065P240100020020' },
+        { nome:'AMPLITUDE MATEMÁTICA',                       codigo:'0066P240100020020' },
+        { nome:'A CONQUISTA MATEMÁTICA',                     codigo:'0079P240100020020' },
+        { nome:'GERAÇÃO ALPHA MATEMÁTICA',                   codigo:'0102P240100020020' },
+        { nome:'MATEMÁTICA NOS DIAS DE HOJE',                codigo:'0106P240100020020' },
+        { nome:'COLEÇÃO MATEMÁTICA EM CENA',                 codigo:'0113P240100020020' },
+      ],
+      'default_eja_iniciais': [
+        { nome:'RECONQUISTA - Educação de Jovens e Adultos',             codigo:'0015P260102213000' },
+        { nome:'NOVA EJA MODERNA - Matemática',                          codigo:'0015P260102213000' },
+        { nome:'Práticas em Matemática',                                 codigo:'0015P260102213000' },
+      ],
+      'default_eja_finais': [
+        { nome:'RECONQUISTA - Educação de Jovens e Adultos',             codigo:'0015P260102213000' },
+        { nome:'NOVA EJA MODERNA - Matemática',                          codigo:'0015P260102213000' },
+        { nome:'Práticas em Matemática',                                 codigo:'0015P260102213000' },
+      ],
+      'default_eja_medio_v1': [
+        { nome:'NOVA EJA MODERNA - Matemática (Etapas 5 e 6)', codigo:'0015P260102213000' },
+        { nome:'Convivências Educação de Jovens e Adultos (Etapas 5 e 6)', codigo:'0016P26000509LE' },
+      ],
+      'default_eja_medio_v2': [
+        { nome:'NOVA EJA MODERNA - Matemática (Etapas 7 e 8)', codigo:'0015P260102213000' },
+        { nome:'Convivências Educação de Jovens e Adultos (Etapas 7 e 8)', codigo:'0016P26000510LE' },
+      ],
+
+      'default_vu': [
+        { nome:'IDENTIDADE SARAIVA - Matemática (Volume Único)', codigo:'0086P260101202814' },
+        { nome:'MODERNA PLUS - Matemática Paiva (Volume Único)', codigo:'0013P260101202814' },
+        { nome:'360° MATEMÁTICA (Volume Único)', codigo:'0038P260101202814' },
+        { nome:'MATEMÁTICA POR TODA PARTE (Volume Único)', codigo:'0039P260101202814' },
+        { nome:'APRENDENDO RESOLVENDO PROBLEMAS - Matemática (Volume Único)', codigo:'0039P260101202814' },
+        { nome:'INTERAÇÕES - Matemática (Volume Único)', codigo:'0068P260101202814' },
+        { nome:'DO SEU JEITO - Matemática (Volume Único)', codigo:'0111P260101202814' },
+      ],
+    }
+  },
+  'Língua Portuguesa': {
+    series: [...SERIES_EM, ...SERIES_EM_VU, ...SERIES_AI, ...SERIES_EF, ...SERIES_EJA_EF56, ...SERIES_EJA_EM78],
+    livrosPorSerie: {
+      'default_ai': [
+        { nome:'PITANGUÁ MAIS Língua Portuguesa (Anos Iniciais)',        codigo:'0007P230101010010' },
+        { nome:'COLEÇÃO DESAFIO - Língua Portuguesa (Anos Iniciais)',    codigo:'0008P230101010010' },
+        { nome:'MUNDO DE EXPLORAÇÕES - Língua Portuguesa (Anos Iniciais)', codigo:'0009P230101010010' },
+        { nome:'ÁPIS MAIS - Língua Portuguesa (Anos Iniciais)',          codigo:'0054P230101010010' },
+        { nome:'DA ESCOLA PARA O MUNDO - Língua Portuguesa (Anos Iniciais)', codigo:'0080P230101010010' },
+        { nome:'APRENDER JUNTOS Língua Portuguesa (Anos Iniciais)',      codigo:'0096P230101010010' },
+        { nome:'BEM-ME-QUER MAIS Língua Portuguesa (Anos Iniciais)',     codigo:'0101P230101010010' },
+        { nome:'ENTRELAÇOS - Língua Portuguesa (Anos Iniciais)',         codigo:'0126P230101010010' },
+        { nome:'A CONQUISTA - Língua Portuguesa (Anos Iniciais)',        codigo:'0141P230101010010' },
+      ],
+      'default_em': [
+        { nome:'MODERNA EM AÇÃO - Língua Portuguesa',                    codigo:'0002P260101218810' },
+        { nome:'MODERNA SuperAÇÃO! - Língua Portuguesa',                 codigo:'0003P260101218810' },
+        { nome:'360°_LÍNGUA PORTUGUESA',                                 codigo:'0024P260101218810' },
+        { nome:'INTERAÇÃO LINGUAGENS E SUAS TECNOLOGIAS',                codigo:'0062P260101218810' },
+        { nome:'SER PROTAGONISTA LINGUAGENS E SUAS TECNOLOGIAS',         codigo:'0092P260101218810' },
+        { nome:'DO SEU JEITO - Língua Portuguesa',                       codigo:'0109P260101218810' },
+        { nome:'ENTRE SABERES: LINGUAGENS E SUAS TECNOLOGIAS',           codigo:'0120P260101218810' },
+        { nome:'IDENTIDADE SARAIVA - Língua Portuguesa Vol. 1', codigo:'0081P260101218810' },
+        { nome:'IDENTIDADE SARAIVA - Língua Portuguesa Vol. 2', codigo:'0081P260101218810' },
+        { nome:'IDENTIDADE SARAIVA - Língua Portuguesa Vol. 3', codigo:'0081P260101218810' },
+        { nome:'MODERNA PLUS - Língua Portuguesa',                       codigo:'0004P260101218810' },
+        { nome:'LÍNGUA PORTUGUESA POR TODA PARTE',                       codigo:'0025P260101218810' },
+      ],
+      'default_ef': [
+        { nome:'A CONQUISTA LÍNGUA PORTUGUESA',              codigo:'0001P240100200010' },
+        { nome:'TRAJETÓRIAS LÍNGUA PORTUGUESA',              codigo:'0002P240100200010' },
+        { nome:'ARARIBÁ CONECTA - PORTUGUÊS',                codigo:'0007P240100200010' },
+        { nome:'SE LIGA NA LÍNGUA',                          codigo:'0008P240100200010' },
+        { nome:'NOVO SINGULAR & PLURAL',                     codigo:'0009P240100200010' },
+        { nome:'SUPERAÇÃO! PORTUGUÊS',                       codigo:'0010P240100200010' },
+        { nome:'JORNADAS: NOVOS CAMINHOS – LÍNGUA PORTUGUESA', codigo:'0039P240100200010' },
+        { nome:'PORTUGUÊS LINGUAGENS',                       codigo:'0040P240100200010' },
+        { nome:'TELÁRIS ESSENCIAL: PORTUGUÊS',               codigo:'0051P240100200010' },
+        { nome:'GERAÇÃO ALPHA LÍNGUA PORTUGUESA',            codigo:'0100P240100200010' },
+        { nome:'COLEÇÃO METAVERSO LÍNGUA PORTUGUESA',        codigo:'0105P240100200010' },
+      ],
+      'default_eja_iniciais': [
+        { nome:'RECONQUISTA - Educação de Jovens e Adultos',             codigo:'0013P260102212000' },
+        { nome:'NOVA EJA MODERNA - Leitura e Escrita',                   codigo:'0004P260102212000' },
+        { nome:'SEGUE A TRILHA EJA: Práticas de Leitura e Escrita',      codigo:'0070P260102212000' },
+        { nome:'VEM PRA EJA! - Práticas de Leitura e Escrita',           codigo:'0023P260102212000' },
+      ],
+      'default_eja_finais': [
+        { nome:'RECONQUISTA - Educação de Jovens e Adultos',             codigo:'0013P260102212000' },
+        { nome:'NOVA EJA MODERNA - Leitura e Escrita',                   codigo:'0004P260102212000' },
+        { nome:'SEGUE A TRILHA EJA: Práticas de Leitura e Escrita',      codigo:'0070P260102212000' },
+        { nome:'VEM PRA EJA! - Práticas de Leitura e Escrita',           codigo:'0023P260102212000' },
+      ],
+
+      'default_vu': [
+        { nome:'IDENTIDADE SARAIVA - Língua Portuguesa (Volume Único)', codigo:'0081P260101218810' },
+        { nome:'MODERNA PLUS - Língua Portuguesa (Volume Único)', codigo:'0004P260101218810' },
+        { nome:'360° LÍNGUA PORTUGUESA (Volume Único)', codigo:'0024P260101218810' },
+        { nome:'LÍNGUA PORTUGUESA POR TODA PARTE (Volume Único)', codigo:'0025P260101218810' },
+        { nome:'DO SEU JEITO - Língua Portuguesa (Volume Único)', codigo:'0109P260101218810' },
+      ],
+
+      'default_eja_medio_v1': [
+        { nome:'VEM PRA EJA! PRÁTICAS DE LEITURA E ESCRITA (Etapas 5 e 6)', codigo:'0023P26000509LE' },
+      ],
+    }
+  },
+  'Arte': {
+    series: [...SERIES_EM, ...SERIES_EM_VU, ...SERIES_AI, ...SERIES_EF],
+    livrosPorSerie: {
+      'default_ai': [
+        { nome:'PRESENTE MAIS Arte (Anos Iniciais)',                    codigo:'0026P230102000060' },
+        { nome:'BURITI MAIS Arte (Anos Iniciais)',                      codigo:'0027P230102000060' },
+        { nome:'MUNDO DE EXPLORAÇÕES - Arte (Anos Iniciais)',           codigo:'0029P230102000060' },
+        { nome:'ÁPIS MAIS - Arte (Anos Iniciais)',                      codigo:'0060P230102000060' },
+        { nome:'DIÁLOGOS - Arte (Anos Iniciais)',                       codigo:'0061P230102000060' },
+        { nome:'DA ESCOLA PARA O MUNDO - Arte (Anos Iniciais)',         codigo:'0086P230102000060' },
+        { nome:'BEM-ME-QUER MAIS Arte (Anos Iniciais)',                 codigo:'0108P230102000060' },
+        { nome:'BONS AMIGOS Arte (Anos Iniciais)',                      codigo:'0116P230102000060' },
+        { nome:'APRENDER JUNTOS Arte (Anos Iniciais)',                  codigo:'0118P230102000060' },
+        { nome:'A CONQUISTA - Arte (Anos Iniciais)',                    codigo:'0130P230102000060' },
+      ],
+      'default_em': [
+        { nome:'MODERNA EM AÇÃO - Arte',                                 codigo:'0002P260101218810' },
+        { nome:'MODERNA SuperAÇÃO! - Arte',                              codigo:'0003P260101218810' },
+        { nome:'SER PROTAGONISTA - Arte',                                codigo:'0092P260101218810' },
+        { nome:'DO SEU JEITO - Arte',                                    codigo:'0109P260101218810' },
+        { nome:'MODERNA PLUS - Arte',                                    codigo:'0004P260101218810' },
+        { nome:'ARTE POR TODA PARTE',                                    codigo:'0025P260101218810' },
+      ],
+      'default_ef': [
+        { nome:'RUMOS DA ARTE',                   codigo:'0004P240100200060' },
+        { nome:'ARARIBÁ CONECTA - ARTE',           codigo:'0011P240100200060' },
+        { nome:'SE LIGA NA ARTE',                  codigo:'0012P240100200060' },
+        { nome:'SUPERAÇÃO! ARTE',                  codigo:'0013P240100200060' },
+        { nome:'MOSAICO ARTE',                     codigo:'0032P240100200060' },
+        { nome:'JORNADAS: NOVOS CAMINHOS – ARTE',  codigo:'0041P240100200060' },
+        { nome:'TELÁRIS ESSENCIAL: ARTE',          codigo:'0052P240100200060' },
+        { nome:'AMPLITUDE ARTE',                   codigo:'0062P240100200060' },
+        { nome:'TRAJETÓRIAS ARTE',                 codigo:'0073P240100200060' },
+        { nome:'ARTE POR TODA PARTE (EF)',         codigo:'0074P240100200060' },
+        { nome:'JANELAS DA ARTE',                  codigo:'0087P240100200060' },
+        { nome:'SEGUE A TRILHA ARTE',              codigo:'0091P240100200060' },
+      ],
+
+      'default_vu': [
+        { nome:'IDENTIDADE SARAIVA - Arte (Volume Único)', codigo:'0081P260101218810' },
+        { nome:'MODERNA PLUS - Arte (Volume Único)', codigo:'0004P260101218810' },
+        { nome:'360° ARTE (Volume Único)', codigo:'0024P260101218810' },
+        { nome:'ARTE POR TODA PARTE (Volume Único)', codigo:'0025P260101218810' },
+        { nome:'DO SEU JEITO - Arte (Volume Único)', codigo:'0109P260101218810' },
+      ],
+    }
+  },
+  'Redação': {
+    series: [...SERIES_EM, ...SERIES_EM_VU],
+    livrosPorSerie: {
+      'default_em': [
+        { nome:'Redação Ormundo & Minolta',                              codigo:'0003P260101218810' },
+        { nome:'MODERNA PLUS - Redação',                                 codigo:'0004P260101218810' },
+        { nome:'REDAÇÃO POR TODA PARTE',                                 codigo:'0025P260101218810' },
+      ],
+      'default_vu': [
+        { nome:'MODERNA PLUS - Redação (Volume Único)',                  codigo:'0004P260101218810' },
+        { nome:'MODERNA SuperAÇÃO! - Redação (Volume Único)',            codigo:'0003P260101218810' },
+        { nome:'IDENTIDADE SARAIVA - Redação (Volume Único)',            codigo:'0081P260101218810' },
+        { nome:'360° REDAÇÃO (Volume Único)', codigo:'0024P260101218810' },
+        { nome:'REDAÇÃO POR TODA PARTE (Volume Único)', codigo:'0025P260101218810' },
+      ],
+    }
+  },
+  'Espanhol': {
+    series: [...SERIES_EM, ...SERIES_EM_VU, ...SERIES_EJA_INICIAIS, ...SERIES_EJA_FINAIS, ...SERIES_EJA_EM78],
+    livrosPorSerie: {
+      'default_em': [
+        { nome:'MODERNA PLUS - Espanhol: Sentidos en lengua española',   codigo:'0008P260101221817' },
+        { nome:'MODERNA SuperAÇÃO! Espanhol',                            codigo:'0009P260101221817' },
+        { nome:'¡SÍ, SE PUEDE! ESPAÑOL',                                 codigo:'0032P260101221817' },
+        { nome:'PUENTES',                                                codigo:'0096P260101221817' },
+      ],
+      'default_vu': [
+        { nome:'MODERNA PLUS - Espanhol (Volume Único)', codigo:'0008P260101221817' },
+        { nome:'SÍNTESIS (Volume Único)', codigo:'0083P260101221817' },
+        { nome:'360° ESPANHOL (Volume Único)', codigo:'0032P260101221817' },
+      ],
+      'default_eja_iniciais': [
+        { nome:'NOVA EJA MODERNA - Espanhol',                            codigo:'0009P260102217000' },
+      ],
+      'default_eja_finais': [
+        { nome:'NOVA EJA MODERNA - Espanhol',                            codigo:'0009P260102217000' },
+      ],
+      'default_eja_medio_v2': [
+        { nome:'NOVA EJA MODERNA - Espanhol (Etapas 7 e 8)',       codigo:'0009P260102217000' },
+      ],
+    }
+  },
+  'Inglês': {
+    series: [...SERIES_EM, ...SERIES_EM_VU, ...SERIES_EF, ...SERIES_EJA_INICIAIS, ...SERIES_EJA_FINAIS, ...SERIES_EJA_EF56, ...SERIES_EJA_EM78],
+    livrosPorSerie: {
+      'default_em': [
+        { nome:'MODERNA EM AÇÃO - Inglês',                               codigo:'0005P260101219811' },
+        { nome:'JOY!',                                                   codigo:'0030P260101219811' },
+        { nome:'WAYS - ENGLISH FOR LIFE',                                codigo:'0031P260101219811' },
+        { nome:'DOME',                                                   codigo:'0095P260101219811' },
+        { nome:'ENTRE SABERES: LINGUAGENS E SUAS TECNOLOGIAS (INGLÊS)',  codigo:'0121P260101219811' },
+        { nome:'No Borders: English for Brazilian students',             codigo:'0140P260101219811' },
+        { nome:'MODERNA PLUS - Inglês',                                  codigo:'0007P260101219811' },
+        { nome:'WAYS - ENGLISH FOR LIFE POR TODA PARTE',                 codigo:'0031P260101219811' },
+      ],
+      'default_ef': [
+        { nome:'PEACEMAKERS',                                codigo:'0003P240100200090' },
+        { nome:'SE LIGA NA LÍNGUA INGLESA - NEW BEYOND WORDS', codigo:'0006P240100200090' },
+        { nome:'WAYS: ENGLISH FOR LIFE (EF)',                codigo:'0036P240100200090' },
+        { nome:'JORNADAS: NOVOS CAMINHOS – LÍNGUA INGLESA',  codigo:'0037P240100200090' },
+        { nome:'ANYTIME!: ALWAYS READY FOR EDUCATION',       codigo:'0038P240100200090' },
+        { nome:'TELÁRIS ESSENCIAL: INGLÊS',                  codigo:'0050P240100200090' },
+        { nome:'CONEXÕES & VIVÊNCIAS LÍNGUA INGLESA',        codigo:'0059P240100200090' },
+        { nome:'JOY STARTER',                                codigo:'0071P240100200090' },
+        { nome:'BRIDGES',                                    codigo:'0072P240100200090' },
+        { nome:'ALIVE!',                                     codigo:'0098P240100200090' },
+        { nome:'IT FITS',                                    codigo:'0099P240100200090' },
+        { nome:'PRÁTICAS EM LÍNGUA ESTRANGEIRA - Inglês (E. Fundamental)', codigo:'0062P260102216000' },
+      ],
+      'default_eja_iniciais': [
+        { nome:'NOVA EJA MODERNA - Inglês',                              codigo:'0008P260102216000' },
+        { nome:'Práticas em Língua Estrangeira – Inglês',                codigo:'0062P260102216000' },
+        { nome:'COLEÇÃO COMEBACK - Práticas em Línguas Estrangeiras - Inglês', codigo:'0065P260102216000' },
+        { nome:'RECONQUISTA - Educação de Jovens e Adultos',             codigo:'0019P260102216000' },
+      ],
+      'default_eja_finais': [
+        { nome:'NOVA EJA MODERNA - Inglês',                              codigo:'0008P260102216000' },
+        { nome:'Práticas em Língua Estrangeira – Inglês',                codigo:'0062P260102216000' },
+        { nome:'COLEÇÃO COMEBACK - Práticas em Línguas Estrangeiras - Inglês', codigo:'0065P260102216000' },
+        { nome:'RECONQUISTA - Educação de Jovens e Adultos',             codigo:'0019P260102216000' },
+      ],
+      'default_eja_medio_v1': [
+        { nome:'NOVA EJA MODERNA - Inglês (Etapas 5 e 6)',     codigo:'0008P260102216000' },
+        { nome:'Práticas em Língua Estrangeira Inglês (Etapas 5 e 6)', codigo:'0062P26000509LE' },
+      ],
+      'default_eja_medio_v2': [
+        { nome:'NOVA EJA MODERNA - Inglês (Etapas 7 e 8)',    codigo:'0008P260102216000' },
+        { nome:'Práticas em Língua Estrangeira Inglês (Etapas 7 e 8)', codigo:'0062P26000510LE' },
+      ],
+
+      'default_vu': [
+        { nome:'MODERNA PLUS - Inglês (Volume Único)',        codigo:'0007P260101219811' },
+        { nome:'IDENTIDADE SARAIVA - Inglês (Volume Único)',  codigo:'0007P260101219811' },
+        { nome:'WAYS - English for Life (Volume Único)',      codigo:'0031P260101219811' },
+        { nome:'360° INGLÊS (Volume Único)', codigo:'0031P260101219811' },
+        { nome:'WAYS - ENGLISH FOR LIFE POR TODA PARTE (Volume Único)', codigo:'0031P260101219811' },
+        { nome:'JOY! (Volume Único)', codigo:'0030P260101219811' },
+        { nome:'ENTRE SABERES: LINGUAGENS E SUAS TECNOLOGIAS (INGLÊS) (Volume Único)', codigo:'0121P260101219811' },
+        { nome:'MODERNA EM AÇÃO - Inglês (Volume Único)', codigo:'0005P260101219811' },
+      ],
+    }
+  },
+  'Educação Física': {
+    series: [...SERIES_EM, ...SERIES_EM_VU, ...SERIES_AI, ...SERIES_EF],
+    livrosPorSerie: {
+      'default_ai': [
+        { nome:'PRESENTE MAIS Educação Física (Anos Iniciais)',         codigo:'0030P230102000160' },
+        { nome:'BURITI MAIS Educação Física (Anos Iniciais)',           codigo:'0031P230102000160' },
+        { nome:'PITANGUÁ MAIS Educação Física (Anos Iniciais)',         codigo:'0032P230102000160' },
+        { nome:'MANUAL DO PROFESSOR PARA A EDUCAÇÃO FÍSICA (Anos Iniciais)', codigo:'0071P230102000160' },
+      ],
+      'default_em': [
+      ],
+      'default_ef': [
+        { nome:'SE LIGA NA EDUCAÇÃO FÍSICA',                             codigo:'0015P240100200160' },
+      ],
+
+      'default_vu': [
+        { nome:'IDENTIDADE SARAIVA - Educação Física (Volume Único)', codigo:'0084P260101220812' },
+        { nome:'MODERNA SuperAÇÃO! Educação Física (Volume Único)', codigo:'0011P260101220812' },
+        { nome:'360° EDUCAÇÃO FÍSICA (Volume Único)', codigo:'0034P260101220812' },
+        { nome:'EDUCAÇÃO FÍSICA POR TODA PARTE (Volume Único)', codigo:'0035P260101220812' },
+      ],
+    }
+  },
+  'Educação Digital': {
+    series: [...SERIES_EM, ...SERIES_EM_VU],
+    livrosPorSerie: {
+      'default_em': [
+        { nome:'INTERAÇÃO EDUCAÇÃO DIGITAL',                             codigo:'0067P260101201813' },
+        { nome:'SER PROTAGONISTA EDUCAÇÃO DIGITAL',                      codigo:'0098P260101201813' },
+        { nome:'Saberes da Educação Digital',                            codigo:'0108P260101201813' },
+        { nome:'Educação Digital: Por Dentro da Matrix',                 codigo:'0116P260101201813' },
+        { nome:'MUNDO DIGITAL - MODO DE USAR',                           codigo:'0135P260101201813' },
+        { nome:'Consciência: uma jornada pela Educação Digital',         codigo:'0163P260101201813' },
+        { nome:'MODERNA PLUS - Educação Digital',                        codigo:'0012P260101201813' },
+        { nome:'EDUCAÇÃO DIGITAL POR TODA PARTE',                        codigo:'0036P260101201813' },
+      ],
+
+      'default_vu': [
+        { nome:'IDENTIDADE SARAIVA - Educação Digital (Volume Único)', codigo:'0085P260101201813' },
+        { nome:'MODERNA PLUS - Educação Digital (Volume Único)', codigo:'0012P260101201813' },
+        { nome:'360° EDUCAÇÃO DIGITAL (Volume Único)', codigo:'0037P260101201813' },
+        { nome:'EDUCAÇÃO DIGITAL POR TODA PARTE (Volume Único)', codigo:'0036P260101201813' },
+        { nome:'SER PROTAGONISTA EDUCAÇÃO DIGITAL (Volume Único)', codigo:'0098P260101201813' },
+      ],
+    }
+  },
+  'Biologia': {
+    series: [...SERIES_EM, ...SERIES_EM_VU],
+    livrosPorSerie: {
+      'default_em': [
+        { nome:'MODERNA SuperAÇÃO! - Biologia',                          codigo:'0017P260101203815' },
+        { nome:'SER PROTAGONISTA - Biologia',                            codigo:'0100P260101203815' },
+        { nome:'DO SEU JEITO - Biologia',                                codigo:'0112P260101203815' },
+        { nome:'MODERNA PLUS - Biologia',                                codigo:'0016P260101203815' },
+        { nome:'BIOLOGIA POR TODA PARTE',                                codigo:'0041P260101203815' },
+      ],
+
+      'default_vu': [
+        { nome:'IDENTIDADE SARAIVA - Biologia (Volume Único)', codigo:'0087P260101203815' },
+        { nome:'MODERNA PLUS - Biologia (Volume Único)', codigo:'0016P260101203815' },
+        { nome:'CIÊNCIA VIVA - Biologia (Volume Único)', codigo:'0080P260101203815' },
+        { nome:'360° BIOLOGIA (Volume Único)', codigo:'0040P260101203815' },
+        { nome:'BIOLOGIA POR TODA PARTE (Volume Único)', codigo:'0041P260101203815' },
+        { nome:'DO SEU JEITO - Biologia (Volume Único)', codigo:'0112P260101203815' },
+      ],
+    }
+  },
+  'Física': {
+    series: [...SERIES_EM, ...SERIES_EM_VU],
+    livrosPorSerie: {
+      'default_em': [
+        { nome:'MODERNA SuperAÇÃO! - Física',                            codigo:'0017P260101203815' },
+        { nome:'SER PROTAGONISTA - Física',                              codigo:'0100P260101203815' },
+        { nome:'DO SEU JEITO - Física',                                  codigo:'0112P260101203815' },
+        { nome:'MODERNA PLUS - Física',                                  codigo:'0016P260101203815' },
+        { nome:'FÍSICA POR TODA PARTE',                                  codigo:'0041P260101203815' },
+      ],
+
+      'default_vu': [
+        { nome:'IDENTIDADE SARAIVA - Física (Volume Único)', codigo:'0087P260101203815' },
+        { nome:'MODERNA PLUS - Física (Volume Único)', codigo:'0016P260101203815' },
+        { nome:'CIÊNCIA VIVA - Física (Volume Único)', codigo:'0080P260101203815' },
+        { nome:'360° FÍSICA (Volume Único)', codigo:'0040P260101203815' },
+        { nome:'FÍSICA POR TODA PARTE (Volume Único)', codigo:'0041P260101203815' },
+        { nome:'DO SEU JEITO - Física (Volume Único)', codigo:'0112P260101203815' },
+      ],
+    }
+  },
+  'Química': {
+    series: [...SERIES_EM, ...SERIES_EM_VU],
+    livrosPorSerie: {
+      'default_em': [
+        { nome:'MODERNA SuperAÇÃO! - Química',                           codigo:'0017P260101203815' },
+        { nome:'SER PROTAGONISTA - Química',                             codigo:'0100P260101203815' },
+        { nome:'DO SEU JEITO - Química',                                 codigo:'0112P260101203815' },
+        { nome:'MODERNA PLUS - Química',                                 codigo:'0016P260101203815' },
+        { nome:'QUÍMICA POR TODA PARTE',                                 codigo:'0041P260101203815' },
+      ],
+
+      'default_vu': [
+        { nome:'IDENTIDADE SARAIVA - Química (Volume Único)', codigo:'0087P260101203815' },
+        { nome:'MODERNA PLUS - Química (Volume Único)', codigo:'0016P260101203815' },
+        { nome:'CIÊNCIA VIVA - Química (Volume Único)', codigo:'0080P260101203815' },
+        { nome:'360° QUÍMICA (Volume Único)', codigo:'0040P260101203815' },
+        { nome:'QUÍMICA POR TODA PARTE (Volume Único)', codigo:'0041P260101203815' },
+        { nome:'DO SEU JEITO - Química (Volume Único)', codigo:'0112P260101203815' },
+      ],
+    }
+  },
+  'Ciências da Natureza (Bio/Fís/Quím)': {
+    series: [...SERIES_EM, ...SERIES_EM_VU, ...SERIES_EJA_EF56, ...SERIES_EJA_EM78],
+    livrosPorSerie: {
+      'default_em': [
+        { nome:'MODERNA PLUS - Ciências da Natureza',                    codigo:'0016P260101203815' },
+        { nome:'MODERNA SuperAÇÃO! - Ciências da Natureza',              codigo:'0017P260101203815' },
+        { nome:'360°_QUÍMICA, FÍSICA, BIOLOGIA',                         codigo:'0040P260101203815' },
+        { nome:'QUÍMICA, FÍSICA, BIOLOGIA_POR TODA PARTE',               codigo:'0041P260101203815' },
+        { nome:'INTERAÇÃO CIÊNCIAS DA NATUREZA E SUAS TECNOLOGIAS',      codigo:'0069P260101203815' },
+        { nome:'CIÊNCIA VIVA',                                           codigo:'0080P260101203815' },
+        { nome:'IDENTIDADE SARAIVA - Ciências da Natureza',              codigo:'0087P260101203815' },
+        { nome:'SER PROTAGONISTA CIÊNCIAS DA NATUREZA E SUAS TECNOLOGIAS', codigo:'0100P260101203815' },
+        { nome:'DO SEU JEITO - Ciências da Natureza',                    codigo:'0112P260101203815' },
+      ],
+      'default_eja_medio_v1': [
+        { nome:'NOVA EJA MODERNA - Ciências da Natureza (Etapas 5 e 6)', codigo:'0006P260102214000' },
+      ],
+      'default_eja_medio_v2': [
+        { nome:'NOVA EJA MODERNA - Ciências da Natureza (Etapas 7 e 8)', codigo:'0006P260102214000' },
+      ],
+
+      'default_vu': [
+        { nome:'360° QUÍMICA, FÍSICA, BIOLOGIA (Volume Único)', codigo:'0040P260101203815' },
+        { nome:'QUÍMICA, FÍSICA, BIOLOGIA POR TODA PARTE (Volume Único)', codigo:'0041P260101203815' },
+        { nome:'DO SEU JEITO - Ciências da Natureza (Volume Único)', codigo:'0112P260101203815' },
+      ],
+    }
+  },
+  'História': {
+    series: [...SERIES_EM, ...SERIES_EM_VU, ...SERIES_AI, ...SERIES_EF],
+    livrosPorSerie: {
+      'default_ai': [
+        { nome:'PRESENTE MAIS História (Anos Iniciais)',                 codigo:'0036P230102000040' },
+        { nome:'BURITI MAIS História (Anos Iniciais)',                   codigo:'0037P230102000040' },
+        { nome:'PITANGUÁ MAIS História (Anos Iniciais)',                 codigo:'0038P230102000040' },
+        { nome:'UNIVERSO DAS DESCOBERTAS História (Anos Iniciais)',      codigo:'0053P230102000040' },
+        { nome:'ÁPIS MAIS - História (Anos Iniciais)',                   codigo:'0066P230102000040' },
+        { nome:'DIÁLOGOS - História (Anos Iniciais)',                    codigo:'0067P230102000040' },
+        { nome:'COLEÇÃO GOSTO DE SABER - História (Anos Iniciais)',      codigo:'0073P230102000040' },
+        { nome:'VIDA CRIANÇA - História (Anos Iniciais)',                codigo:'0079P230102000040' },
+        { nome:'DA ESCOLA PARA O MUNDO - História (Anos Iniciais)',      codigo:'0091P230102000040' },
+        { nome:'BEM-ME-QUER MAIS História (Anos Iniciais)',              codigo:'0111P230102000040' },
+        { nome:'NOVO AKPALÔ História (Anos Iniciais)',                   codigo:'0112P230102000040' },
+        { nome:'BONS AMIGOS História (Anos Iniciais)',                   codigo:'0117P230102000040' },
+        { nome:'APRENDER JUNTOS História (Anos Iniciais)',               codigo:'0121P230102000040' },
+        { nome:'A CONQUISTA - História (Anos Iniciais)',                 codigo:'0133P230102000040' },
+        { nome:'COLEÇÃO QUATRO CANTOS História (Anos Iniciais)',         codigo:'0140P230102000040' },
+        { nome:'VIAGEM PELA HISTÓRIA (Anos Iniciais)',                   codigo:'0167P230102000040' },
+      ],
+      'default_em': [
+        { nome:'MODERNA SuperAÇÃO! - História',                          codigo:'0019P260101204816' },
+        { nome:'INTERAÇÃO CIÊNCIAS HUMANAS - História',                  codigo:'0072P260101204816' },
+        { nome:'SER PROTAGONISTA - História',                            codigo:'0103P260101204816' },
+        { nome:'MODERNA PLUS - História',                                codigo:'0018P260101204816' },
+        { nome:'HISTÓRIA POR TODA PARTE',                                codigo:'0047P260101204816' },
+      ],
+      'default_ef': [
+        { nome:'ARARIBÁ CONECTA - HISTÓRIA',           codigo:'0024P240100208040' },
+        { nome:'SE LIGA NA HISTÓRIA',                  codigo:'0025P240100208040' },
+        { nome:'EXPEDIÇÕES DA HISTÓRIA',               codigo:'0026P240100208040' },
+        { nome:'VIVER HISTÓRIA COM LEANDRO KARNAL',    codigo:'0027P240100208040' },
+        { nome:'SUPERAÇÃO! HISTÓRIA',                  codigo:'0028P240100208040' },
+        { nome:'JOVENS SAPIENS HISTÓRIA',              codigo:'0034P240100208040' },
+        { nome:'JORNADAS: NOVOS CAMINHOS – HISTÓRIA',  codigo:'0045P240100208040' },
+        { nome:'HISTÓRIA.DOC',                         codigo:'0046P240100208040' },
+        { nome:'AMPLITUDE HISTÓRIA',                   codigo:'0067P240100208040' },
+        { nome:'CONEXÕES & VIVÊNCIAS HISTÓRIA',        codigo:'0068P240100208040' },
+        { nome:'A CONQUISTA HISTÓRIA',                 codigo:'0081P240100208040' },
+        { nome:'HISTÓRIA SOCIEDADE & CIDADANIA',       codigo:'0083P240100208040' },
+        { nome:'SEGUE A TRILHA HISTÓRIA',              codigo:'0093P240100208040' },
+        { nome:'GERAÇÃO ALPHA HISTÓRIA',               codigo:'0103P240100208040' },
+      ],
+
+      'default_vu': [
+        { nome:'IDENTIDADE SARAIVA - História (Volume Único)', codigo:'0018P260101204816' },
+        { nome:'MODERNA PLUS - História (Volume Único)', codigo:'0018P260101204816' },
+        { nome:'INTERAÇÃO HISTÓRIA - Editora do Brasil (Volume Único)', codigo:'0018P260101204816' },
+        { nome:'360° HISTÓRIA (Volume Único)', codigo:'0047P260101204816' },
+        { nome:'HISTÓRIA POR TODA PARTE (Volume Único)', codigo:'0047P260101204816' },
+        { nome:'DO SEU JEITO - História (Volume Único)', codigo:'0113P260101204816' },
+      ],
+    }
+  },
+  'Geografia': {
+    series: [...SERIES_EM, ...SERIES_EM_VU, ...SERIES_AI, ...SERIES_EF],
+    livrosPorSerie: {
+      'default_ai': [
+        { nome:'PRESENTE MAIS Geografia (Anos Iniciais)',                codigo:'0033P230102000050' },
+        { nome:'BURITI MAIS Geografia (Anos Iniciais)',                  codigo:'0034P230102000050' },
+        { nome:'PITANGUÁ MAIS Geografia (Anos Iniciais)',                codigo:'0035P230102000050' },
+        { nome:'BONS AMIGOS Geografia (Anos Iniciais)',                  codigo:'0046P230102000050' },
+        { nome:'UNIVERSO DAS DESCOBERTAS Geografia (Anos Iniciais)',     codigo:'0052P230102000050' },
+        { nome:'DIÁLOGOS - Geografia (Anos Iniciais)',                   codigo:'0064P230102000050' },
+        { nome:'ÁPIS MAIS - Geografia (Anos Iniciais)',                  codigo:'0065P230102000050' },
+        { nome:'COLEÇÃO GOSTO DE SABER - Geografia (Anos Iniciais)',     codigo:'0072P230102000050' },
+        { nome:'VIDA CRIANÇA - Geografia (Anos Iniciais)',               codigo:'0078P230102000050' },
+        { nome:'DA ESCOLA PARA O MUNDO - Geografia (Anos Iniciais)',     codigo:'0088P230102000050' },
+        { nome:'BEM-ME-QUER MAIS Geografia (Anos Iniciais)',             codigo:'0109P230102000050' },
+        { nome:'NOVO AKPALÔ Geografia (Anos Iniciais)',                  codigo:'0110P230102000050' },
+        { nome:'APRENDER JUNTOS Geografia (Anos Iniciais)',              codigo:'0120P230102000050' },
+        { nome:'A CONQUISTA - Geografia (Anos Iniciais)',                codigo:'0132P230102000050' },
+        { nome:'EU GOSTO Geografia (Anos Iniciais)',                     codigo:'0146P230102000050' },
+        { nome:'VIAGEM PELA GEOGRAFIA (Anos Iniciais)',                  codigo:'0166P230102000050' },
+      ],
+      'default_em': [
+        { nome:'MODERNA SuperAÇÃO! - Geografia',                         codigo:'0019P260101204816' },
+        { nome:'INTERAÇÃO CIÊNCIAS HUMANAS - Geografia',                 codigo:'0072P260101204816' },
+        { nome:'SER PROTAGONISTA - Geografia',                           codigo:'0103P260101204816' },
+        { nome:'MODERNA PLUS - Geografia',                               codigo:'0018P260101204816' },
+        { nome:'GEOGRAFIA POR TODA PARTE',                               codigo:'0047P260101204816' },
+      ],
+      'default_ef': [
+        { nome:'ARARIBÁ CONECTA - GEOGRAFIA',          codigo:'0029P240100208050' },
+        { nome:'EXPEDIÇÕES GEOGRÁFICAS',               codigo:'0030P240100208050' },
+        { nome:'SUPERAÇÃO! GEOGRAFIA',                 codigo:'0031P240100208050' },
+        { nome:'JOVENS SAPIENS GEOGRAFIA',             codigo:'0035P240100208050' },
+        { nome:'JORNADAS: NOVOS CAMINHOS – GEOGRAFIA', codigo:'0047P240100208050' },
+        { nome:'TELÁRIS ESSENCIAL: GEOGRAFIA',         codigo:'0057P240100208050' },
+        { nome:'CONEXÕES & VIVÊNCIAS GEOGRAFIA',       codigo:'0069P240100208050' },
+        { nome:'AMPLITUDE GEOGRAFIA',                  codigo:'0070P240100208050' },
+        { nome:'A CONQUISTA GEOGRAFIA',                codigo:'0084P240100208050' },
+        { nome:'GEOGRAFIA ESPAÇO & INTERAÇÃO',         codigo:'0085P240100208050' },
+        { nome:'GEOGRAFIA: COMPREENSÃO DO ESPAÇO E LUGAR', codigo:'0088P240100208050' },
+        { nome:'SEGUE A TRILHA GEOGRAFIA',             codigo:'0094P240100208050' },
+        { nome:'GERAÇÃO ALPHA GEOGRAFIA',              codigo:'0104P240100208050' },
+        { nome:'GEOGRAFIA UMA NOVA VISÃO',             codigo:'0107P240100208050' },
+        { nome:'CALEIDOSCÓPIO',                        codigo:'0108P240100208050' },
+      ],
+
+      'default_vu': [
+        { nome:'IDENTIDADE SARAIVA - Geografia (Volume Único)', codigo:'0018P260101204816' },
+        { nome:'MODERNA PLUS - Geografia (Volume Único)', codigo:'0018P260101204816' },
+        { nome:'INTERAÇÃO GEOGRAFIA - Editora do Brasil (Volume Único)', codigo:'0018P260101204816' },
+        { nome:'360° GEOGRAFIA (Volume Único)', codigo:'0047P260101204816' },
+        { nome:'GEOGRAFIA POR TODA PARTE (Volume Único)', codigo:'0047P260101204816' },
+        { nome:'DO SEU JEITO - Geografia (Volume Único)', codigo:'0113P260101204816' },
+      ],
+    }
+  },
+  'Filosofia': {
+    series: [...SERIES_EM, ...SERIES_EM_VU],
+    livrosPorSerie: {
+      'default_em': [
+        { nome:'MODERNA SuperAÇÃO! - Filosofia',                         codigo:'0019P260101204816' },
+        { nome:'INTERAÇÃO CIÊNCIAS HUMANAS - Filosofia',                 codigo:'0072P260101204816' },
+        { nome:'SER PROTAGONISTA - Filosofia',                           codigo:'0103P260101204816' },
+        { nome:'MODERNA PLUS - Filosofia',                               codigo:'0018P260101204816' },
+        { nome:'FILOSOFIA POR TODA PARTE',                               codigo:'0047P260101204816' },
+      ],
+
+      'default_vu': [
+        { nome:'IDENTIDADE SARAIVA - Filosofia (Volume Único)', codigo:'0018P260101204816' },
+        { nome:'MODERNA PLUS - Filosofia (Volume Único)', codigo:'0018P260101204816' },
+        { nome:'INTERAÇÃO FILOSOFIA - Editora do Brasil (Volume Único)', codigo:'0018P260101204816' },
+        { nome:'360° FILOSOFIA (Volume Único)', codigo:'0047P260101204816' },
+        { nome:'FILOSOFIA POR TODA PARTE (Volume Único)', codigo:'0047P260101204816' },
+        { nome:'DO SEU JEITO - Filosofia (Volume Único)', codigo:'0113P260101204816' },
+      ],
+    }
+  },
+  'Sociologia': {
+    series: [...SERIES_EM, ...SERIES_EM_VU],
+    livrosPorSerie: {
+      'default_em': [
+        { nome:'MODERNA SuperAÇÃO! - Sociologia',                        codigo:'0019P260101204816' },
+        { nome:'INTERAÇÃO CIÊNCIAS HUMANAS - Sociologia',                codigo:'0072P260101204816' },
+        { nome:'SER PROTAGONISTA - Sociologia',                          codigo:'0103P260101204816' },
+        { nome:'DO SEU JEITO - Sociologia',                              codigo:'0113P260101204816' },
+        { nome:'MODERNA PLUS - Sociologia',                              codigo:'0018P260101204816' },
+        { nome:'SOCIOLOGIA POR TODA PARTE',                              codigo:'0047P260101204816' },
+      ],
+
+      'default_vu': [
+        { nome:'IDENTIDADE SARAIVA - Sociologia (Volume Único)', codigo:'0018P260101204816' },
+        { nome:'MODERNA PLUS - Sociologia (Volume Único)', codigo:'0018P260101204816' },
+        { nome:'INTERAÇÃO SOCIOLOGIA - Editora do Brasil (Volume Único)', codigo:'0018P260101204816' },
+        { nome:'360° SOCIOLOGIA (Volume Único)', codigo:'0047P260101204816' },
+        { nome:'SOCIOLOGIA POR TODA PARTE (Volume Único)', codigo:'0047P260101204816' },
+        { nome:'DO SEU JEITO - Sociologia (Volume Único)', codigo:'0113P260101204816' },
+      ],
+    }
+  },
+  'Ciências Humanas (Hist/Geo/Fil/Soc)': {
+    series: [...SERIES_EM, ...SERIES_EM_VU, ...SERIES_EJA_INICIAIS, ...SERIES_EJA_FINAIS, ...SERIES_EJA_EF56, ...SERIES_EJA_EM78],
+    livrosPorSerie: {
+      'default_em': [
+        { nome:'MODERNA PLUS',                                           codigo:'0018P260101204816' },
+        { nome:'MODERNA SuperAÇÃO!',                                     codigo:'0019P260101204816' },
+        { nome:'INTERAÇÃO CIÊNCIAS HUMANAS E SOCIAIS APLICADAS',         codigo:'0072P260101204816' },
+        { nome:'SER PROTAGONISTA CIÊNCIAS HUMANAS E SOCIAIS APLICADAS',  codigo:'0103P260101204816' },
+        { nome:'DO SEU JEITO',                                           codigo:'0113P260101204816' },
+        { nome:'ESTUDOS E DEBATES EM HISTÓRIA, GEOGRAFIA, FILOSOFIA, SOCIOLOGIA', codigo:'0165P260101204816' },
+        { nome:'FILOSOFIA, SOCIOLOGIA, HISTÓRIA, GEOGRAFIA POR TODA PARTE', codigo:'0047P260101204816' },
+      ],
+      'default_eja_iniciais': [
+        { nome:'NOVA EJA MODERNA - Ciências Humanas e Arte',             codigo:'0007P260102215000' },
+        { nome:'Práticas em Ciências Humanas e Arte',                    codigo:'0061P260102215000' },
+        { nome:'RECONQUISTA - Educação de Jovens e Adultos',             codigo:'0018P260102215000' },
+        { nome:'VEM PRA EJA! - Práticas em Ciências Humanas e Arte',     codigo:'0025P260102215000' },
+      ],
+      'default_eja_finais': [
+        { nome:'NOVA EJA MODERNA - Ciências Humanas e Arte',             codigo:'0007P260102215000' },
+        { nome:'Práticas em Ciências Humanas e Arte',                    codigo:'0061P260102215000' },
+        { nome:'RECONQUISTA - Educação de Jovens e Adultos',             codigo:'0018P260102215000' },
+        { nome:'VEM PRA EJA! - Práticas em Ciências Humanas e Arte',     codigo:'0025P260102215000' },
+      ],
+      'default_eja_medio_v1': [
+        { nome:'NOVA EJA MODERNA - Ciências Humanas e Arte (Etapas 5 e 6)', codigo:'0007P260102215000' },
+        { nome:'RECONQUISTA - Ciências Humanas e Arte (Etapas 5 e 6)', codigo:'0018P26000509LE' },
+        { nome:'VEM PRA EJA! - Ciências Humanas e Arte (Etapas 5 e 6)', codigo:'0023P26000509LE' },
+      ],
+      'default_eja_medio_v2': [
+        { nome:'NOVA EJA MODERNA - Ciências Humanas e Arte (Etapas 7 e 8)', codigo:'0007P260102215000' },
+        { nome:'RECONQUISTA - Ciências Humanas e Arte (Etapas 7 e 8)', codigo:'0018P26000510LE' },
+        { nome:'VEM PRA EJA! - Ciências Humanas e Arte (Etapas 7 e 8)', codigo:'0023P26000510LE' },
+      ],
+
+      'default_vu': [
+        { nome:'360° FILOSOFIA, SOCIOLOGIA, HISTÓRIA, GEOGRAFIA (Volume Único)', codigo:'0047P260101204816' },
+        { nome:'FILOSOFIA, SOCIOLOGIA, HISTÓRIA, GEOGRAFIA POR TODA PARTE (Volume Único)', codigo:'0047P260101204816' },
+        { nome:'DO SEU JEITO (Volume Único)', codigo:'0113P260101204816' },
+      ],
+    }
+  },
+  'Linguagens e Cultura Digital': {
+    series: [...SERIES_EJA_INICIAIS, ...SERIES_EJA_FINAIS],
+    livrosPorSerie: {
+      'default_eja_iniciais': [
+        { nome:'NOVA EJA MODERNA - Linguagens e Cultura Digital',        codigo:'0002P260101210000' },
+        { nome:'COLEÇÃO APRENDER SEM BARREIRAS',                         codigo:'0043P260101210000' },
+        { nome:'UNIVERSO DA LITERATURA',                                  codigo:'0046P260101210000' },
+        { nome:'Práticas em Linguagens e Cultura Digital',               codigo:'0056P260101210000' },
+        { nome:'VOCÊ NA ERA DIGITAL',                                    codigo:'0067P260101210000' },
+        { nome:'VEM PRA EJA! - Práticas em Linguagens e Cultura Digital', codigo:'0021P260101210000' },
+      ],
+      'default_eja_finais': [
+        { nome:'NOVA EJA MODERNA - Linguagens e Cultura Digital',        codigo:'0002P260101210000' },
+        { nome:'COLEÇÃO APRENDER SEM BARREIRAS',                         codigo:'0043P260101210000' },
+        { nome:'UNIVERSO DA LITERATURA',                                  codigo:'0046P260101210000' },
+        { nome:'Práticas em Linguagens e Cultura Digital',               codigo:'0056P260101210000' },
+        { nome:'VOCÊ NA ERA DIGITAL',                                    codigo:'0067P260101210000' },
+      ],
+    }
+  },
+  'Práticas de Alfabetização e Matemática': {
+    series: [...SERIES_EJA_INICIAIS, ...SERIES_EJA_FINAIS],
+    livrosPorSerie: {
+      'default_eja_iniciais': [
+        { nome:'RECONQUISTA - Educação de Jovens e Adultos',             codigo:'0010P260101209000' },
+        { nome:'NOVA EJA MODERNA - Alfabetização e Matemática',          codigo:'0001P260101209000' },
+        { nome:'Práticas de Alfabetização e de Matemática',              codigo:'0028P260101209000' },
+        { nome:'COLEÇÃO CAMINHOS DO APRENDER',                           codigo:'0052P260101209000' },
+        { nome:'NOSSA HISTÓRIA COM AS LETRAS E OS NÚMEROS',              codigo:'0066P260101209000' },
+        { nome:'LER, REFLETIR E COMUNICAR',                              codigo:'0093P260101209000' },
+        { nome:'VEM PRA EJA! - Práticas de Alfabetização e de Matemática', codigo:'0020P260101209000' },
+      ],
+      'default_eja_finais': [
+        { nome:'RECONQUISTA - Educação de Jovens e Adultos',             codigo:'0010P260101209000' },
+        { nome:'NOVA EJA MODERNA - Alfabetização e Matemática',          codigo:'0001P260101209000' },
+        { nome:'Práticas de Alfabetização e de Matemática',              codigo:'0028P260101209000' },
+        { nome:'COLEÇÃO CAMINHOS DO APRENDER',                           codigo:'0052P260101209000' },
+        { nome:'NOSSA HISTÓRIA COM AS LETRAS E OS NÚMEROS',              codigo:'0066P260101209000' },
+        { nome:'LER, REFLETIR E COMUNICAR',                              codigo:'0093P260101209000' },
+        { nome:'VEM PRA EJA! - Práticas de Alfabetização e de Matemática (Etapas 3 e 4)', codigo:'0020P26000506MP' },
+      ],
+    }
+  },
+  'Mundo do Trabalho e Territórios': {
+    series: [...SERIES_EJA_INICIAIS, ...SERIES_EJA_FINAIS],
+    livrosPorSerie: {
+      'default_eja_iniciais': [
+        { nome:'RECONQUISTA - Educação de Jovens e Adultos',             codigo:'0012P260101211000' },
+        { nome:'NOVA EJA MODERNA - Mundo do Trabalho e Territórios',     codigo:'0003P260101211000' },
+        { nome:'ATIVA MUNDO DO TRABALHO',                                 codigo:'0047P260101211000' },
+        { nome:'CAMINHOS DO APRENDER – Mundo do Trabalho e Territórios', codigo:'0054P260101211000' },
+        { nome:'Práticas do Mundo do Trabalho e Territórios',            codigo:'0057P26000508LE' },
+        { nome:'VEM PRA EJA! - Mundo do Trabalho e Territórios',         codigo:'0022P260101211000' },
+      ],
+      'default_eja_finais': [
+        { nome:'RECONQUISTA - Educação de Jovens e Adultos',             codigo:'0012P260101211000' },
+        { nome:'NOVA EJA MODERNA - Mundo do Trabalho e Territórios',     codigo:'0003P260101211000' },
+        { nome:'ATIVA MUNDO DO TRABALHO',                                 codigo:'0047P260101211000' },
+        { nome:'CAMINHOS DO APRENDER – Mundo do Trabalho e Territórios', codigo:'0054P260101211000' },
+        { nome:'Práticas do Mundo do Trabalho e Territórios',            codigo:'0057P26000508LE' },
+        { nome:'VEM PRA EJA! - Mundo do Trabalho e Territórios',         codigo:'0022P260101211000' },
+      ],
+    }
+  },
+  'Projetos Integradores - Linguagens': {
+    series: [...SERIES_EM, ...SERIES_EM_VU],
+    livrosPorSerie: {
+      'default_em': [
+        { nome:'HORIZONTES - LINGUAGENS',                                codigo:'0055P260102201000' },
+        { nome:'IDENTIDADE SARAIVA - Projetos Integradores',             codigo:'0089P260102201000' },
+        { nome:'Linguagens em projetos integradores',                    codigo:'0154P260102201000' },
+      ],
+
+      'default_vu': [
+        { nome:'LINGUAGENS EM MOVIMENTO (Volume Único)', codigo:'0054P260102201000' },
+        { nome:'LINGUAGENS EM PROJETOS INTEGRADORES (Volume Único)', codigo:'0154P260102201000' },
+        { nome:'IDENTIDADE SARAIVA - Projetos Integradores (Volume Único)', codigo:'0089P260102201000' },
+      ],
+    }
+  },
+  'Projetos Integradores - Matemática': {
+    series: [...SERIES_EM, ...SERIES_EM_VU],
+    livrosPorSerie: {
+      'default_em': [
+        { nome:'MODERNA EM PROJETOS: Matemática',                        codigo:'0021P260102202000' },
+        { nome:'IDENTIDADE SARAIVA - Projetos Integradores',             codigo:'0090P260102202000' },
+        { nome:'Projetos Integradores: Tempo Jovem',                     codigo:'0150P260102202000' },
+      ],
+
+      'default_vu': [
+        { nome:'INTERAÇÃO PROJETOS INTEGRADORES - MATEMÁTICA (Volume Único)', codigo:'0077P260102202000' },
+        { nome:'MODERNA EM PROJETOS: Matemática (Volume Único)', codigo:'0021P260102202000' },
+        { nome:'IDENTIDADE SARAIVA - Projetos Integradores (Volume Único)', codigo:'0090P260102202000' },
+      ],
+    }
+  },
+  'Projetos Integradores - Ciências da Natureza': {
+    series: [...SERIES_EM, ...SERIES_EM_VU],
+    livrosPorSerie: {
+      'default_em': [
+        { nome:'CIÊNCIAS DA NATUREZA EM MOVIMENTO',                      codigo:'0059P260102203000' },
+        { nome:'INTERAÇÃO PROJETOS INTEGRADORES - CIÊNCIAS DA NATUREZA', codigo:'0078P260102203000' },
+        { nome:'Ciências da Natureza em projetos integradores',          codigo:'0156P260102203000' },
+      ],
+
+      'default_vu': [
+        { nome:'MODERNA EM PROJETOS: Ciências da Natureza (Volume Único)', codigo:'0022P260102203000' },
+        { nome:'CIÊNCIAS DA NATUREZA EM MOVIMENTO (Volume Único)', codigo:'0059P260102203000' },
+        { nome:'INTERAÇÃO PROJETOS INTEGRADORES - CIÊNCIAS DA NATUREZA (Volume Único)', codigo:'0078P260102203000' },
+      ],
+    }
+  },
+  'Projetos Integradores - Ciências Humanas': {
+    series: [...SERIES_EM, ...SERIES_EM_VU],
+    livrosPorSerie: {
+      'default_em': [
+        { nome:'HORIZONTES - CIÊNCIAS HUMANAS',                          codigo:'0060P260102204000' },
+        { nome:'CIÊNCIAS HUMANAS EM MOVIMENTO',                          codigo:'0061P260102204000' },
+        { nome:'INTERAÇÃO PROJETOS INTEGRADORES - CIÊNCIAS HUMANAS',     codigo:'0079P260102204000' },
+        { nome:'DO SEU JEITO',                                           codigo:'0114P260102204000' },
+      ],
+
+      'default_vu': [
+        { nome:'MODERNA EM PROJETOS: Ciências Humanas (Volume Único)', codigo:'0023P260102204000' },
+        { nome:'INTERAÇÃO PROJETOS INTEGRADORES - CIÊNCIAS HUMANAS (Volume Único)', codigo:'0079P260102204000' },
+        { nome:'DO SEU JEITO - Projetos Integradores (Volume Único)', codigo:'0114P260102204000' },
+      ],
+    }
+  },
+
+  'Ciências': {
+    series: [...SERIES_AI, ...SERIES_EF],
+    livrosPorSerie: {
+      'default_ai': [
+        { nome:'PRESENTE MAIS Ciências da Natureza (Anos Iniciais)',     codigo:'0020P230101207030' },
+        { nome:'BURITI MAIS Ciências (Anos Iniciais)',                   codigo:'0021P230101207030' },
+        { nome:'PITANGUÁ MAIS Ciências da Natureza (Anos Iniciais)',     codigo:'0022P230101207030' },
+        { nome:'EU GOSTO Ciências (Anos Iniciais)',                      codigo:'0048P230101207030' },
+        { nome:'ÁPIS MAIS - Ciências (Anos Iniciais)',                   codigo:'0058P230101207030' },
+        { nome:'VIDA CRIANÇA - Ciências (Anos Iniciais)',                codigo:'0076P230101207030' },
+        { nome:'DA ESCOLA PARA O MUNDO - Ciências (Anos Iniciais)',      codigo:'0084P230101207030' },
+        { nome:'BONS AMIGOS Ciências (Anos Iniciais)',                   codigo:'0100P230101207030' },
+        { nome:'BEM-ME-QUER MAIS Ciências (Anos Iniciais)',              codigo:'0106P230101207030' },
+        { nome:'NOVO AKPALÔ Ciências (Anos Iniciais)',                   codigo:'0107P230101207030' },
+        { nome:'APRENDER JUNTOS Ciências (Anos Iniciais)',               codigo:'0124P230101207030' },
+        { nome:'ENTRELAÇOS - Ciências da Natureza (Anos Iniciais)',      codigo:'0128P230101207030' },
+        { nome:'A CONQUISTA - Ciências (Anos Iniciais)',                 codigo:'0143P230101207030' },
+        { nome:'AQUARELA Ciências Kits (Anos Iniciais)',                 codigo:'0152P230101207030' },
+        { nome:'COLEÇÃO QUATRO CANTOS Ciências (Anos Iniciais)',         codigo:'0163P230101207030' },
+      ],
+      'default_ef': [
+        { nome:'ARARIBÁ CONECTA - CIÊNCIAS',                codigo:'0016P240100207030' },
+        { nome:'CIÊNCIAS NATURAIS - APRENDENDO COM O COTIDIANO', codigo:'0018P240100207030' },
+        { nome:'SUPERAÇÃO! CIÊNCIAS',                       codigo:'0019P240100207030' },
+        { nome:'#SOU + CIÊNCIAS',                           codigo:'0033P240100207030' },
+        { nome:'JORNADAS: NOVOS CAMINHOS – CIÊNCIAS',       codigo:'0042P240100207030' },
+        { nome:'TELÁRIS ESSENCIAL: CIÊNCIAS',               codigo:'0054P240100207030' },
+        { nome:'AMPLITUDE CIÊNCIAS',                        codigo:'0063P240100207030' },
+        { nome:'CONEXÕES & VIVÊNCIAS CIÊNCIAS',             codigo:'0064P240100207030' },
+        { nome:'A CONQUISTA CIÊNCIAS',                      codigo:'0077P240100207030' },
+        { nome:'CIÊNCIAS VIDA & UNIVERSO',                  codigo:'0078P240100207030' },
+        { nome:'CIÊNCIAS UMA NOVA VISÃO',                   codigo:'0097P240100207030' },
+        { nome:'GERAÇÃO ALPHA CIÊNCIAS',                    codigo:'0101P240100207030' },
+        { nome:'UNIVERSO DAS DESCOBERTAS CIÊNCIAS',         codigo:'0109P240100207030' },
+        { nome:'CIÊNCIAS, TECNOLOGIA, SOCIEDADE E AMBIENTE', codigo:'0111P240100207030' },
+      ],
+    }
+  },
+
+  'Ciências Humanas - Geografia e História (Anos Iniciais)': {
+    series: [...SERIES_AI],
+    livrosPorSerie: {
+      'default_ai': [
+        { nome:'PRESENTE MAIS Ciências Humanas (Anos Iniciais)',              codigo:'0023P230101208366' },
+        { nome:'BURITI MAIS Ciências Humanas (Anos Iniciais)',                codigo:'0024P230101208366' },
+        { nome:'PITANGUÁ MAIS Ciências Humanas (Anos Iniciais)',              codigo:'0025P230101208366' },
+        { nome:'VIDA CRIANÇA - Geografia e História (Anos Iniciais)',         codigo:'0077P230101208366' },
+        { nome:'APRENDER JUNTOS Geografia e História (Anos Iniciais)',        codigo:'0125P230101208366' },
+        { nome:'ENTRELAÇOS - Ciências Humanas (Anos Iniciais)',               codigo:'0129P230101208366' },
+      ],
+    }
+  },
+
+  'Arte e Educação Física (Anos Iniciais)': {
+    series: [...SERIES_AI],
+    livrosPorSerie: {
+      'default_ai': [
+        { nome:'PRESENTE MAIS Linguagens - Educação Física (Anos Iniciais)',  codigo:'0013P230101206160' },
+        { nome:'BURITI MAIS Linguagens - Educação Física (Anos Iniciais)',    codigo:'0014P230101206160' },
+        { nome:'PITANGUÁ MAIS Linguagens - Educação Física (Anos Iniciais)',  codigo:'0015P230101206160' },
+        { nome:'ENTRELAÇOS – Arte e Educação Física (Anos Iniciais)',         codigo:'0044P230101206060' },
+      ],
+    }
+  },
+
+  'Projetos Integradores (Anos Iniciais)': {
+    series: [...SERIES_AI],
+    livrosPorSerie: {
+      'default_ai': [
+        { nome:'BURITI MAIS Projetos Integradores (Anos Iniciais)',           codigo:'0040P230102000500' },
+        { nome:'PITANGUÁ MAIS Projetos Integradores (Anos Iniciais)',         codigo:'0041P230102000500' },
+        { nome:'COLEÇÃO DESAFIO - Projetos Integradores (Anos Iniciais)',     codigo:'0042P230102000500' },
+        { nome:'DA ESCOLA PARA O MUNDO - Projetos Integradores (Anos Iniciais)', codigo:'0093P230102000500' },
+        { nome:'CONHECER E TRANSFORMAR: Projetos Integradores (Anos Iniciais)', codigo:'0113P230102000500' },
+        { nome:'NOVO AKPALÔ Projetos Integradores (Anos Iniciais)',           codigo:'0114P230102000500' },
+        { nome:'ENTRELAÇOS – Projetos Integradores (Anos Iniciais)',          codigo:'0134P230102000500' },
+        { nome:'A CONQUISTA - Projetos Integradores (Anos Iniciais)',         codigo:'0135P230102000500' },
+        { nome:'APRENDENDO COM PROJETOS (Anos Iniciais)',                     codigo:'0139P230102000500' },
+        { nome:'EXPERIMENTAR, REFLETIR E COMUNICAR: Anos Iniciais do Ensino Fundamental', codigo:'0148P230102000500' },
+        { nome:'EU GOSTO Projetos Integradores (Anos Iniciais)',              codigo:'0153P230102000500' },
+        { nome:'APRENDER E CRIAR - Projetos Integradores (Anos Iniciais)',    codigo:'0157P230102000500' },
+      ],
+    }
+  },
+
+  'Leitura e Escrita': {
+    series: [...SERIES_EJA_EF56, ...SERIES_EJA_EM78],
+    livrosPorSerie: {
+      'default_eja_medio_v1': [
+        { nome:'NOVA EJA MODERNA - Leitura e Escrita (Etapas 5 e 6)', codigo:'0004P260102212000' },
+        { nome:'VEM PRA EJA! - Práticas em Letras e Escritas (Etapas 5 e 6)', codigo:'0023P26000509LE' },
+      ],
+      'default_eja_medio_v2': [
+        { nome:'NOVA EJA MODERNA - Leitura e Escrita (Etapas 7 e 8)',      codigo:'0004P260102212000' },
+        { nome:'VEM PRA EJA! - Práticas em Letras e Escritas (Etapas 7 e 8)', codigo:'0023P26000510LE' },
+      ],
+    }
+  },
+
+
+};
+
+// Helper: retorna livros da matéria filtrados pela série
+function getLivrosPorSerie(mat, serie) {
+  const m = PNLD2026[mat];
+  if (!m) return [];
+  if (!m.livrosPorSerie) return m.livros || [];
+  const isEjaIniciais = serie.includes('Etapas 1 e 2');
+  const isEjaFinais   = serie.includes('Etapas 3 e 4');
+  const isEjaMedioV1  = serie.includes('Etapas 5 e 6');
+  const isEjaMedioV2  = serie.includes('Etapas 7 e 8');
+  const isVolumeUnico = serie.includes('Volume Único');
+  const isAI           = /^[1-5]º ano - E\. Fundamental$/.test(serie);
+  const isEF           = serie.includes('E. Fundamental') && !serie.includes('EJA') && !isAI;
+  if (isEjaIniciais && m.livrosPorSerie['default_eja_iniciais']) return m.livrosPorSerie['default_eja_iniciais'];
+  if (isEjaFinais   && m.livrosPorSerie['default_eja_finais'])   return m.livrosPorSerie['default_eja_finais'];
+  if (isEjaMedioV1  && m.livrosPorSerie['default_eja_medio_v1']) return m.livrosPorSerie['default_eja_medio_v1'];
+  if (isEjaMedioV2  && m.livrosPorSerie['default_eja_medio_v2']) return m.livrosPorSerie['default_eja_medio_v2'];
+  if (isEjaMedioV1  && m.livrosPorSerie['default_eja_medio'])    return m.livrosPorSerie['default_eja_medio'];
+  if (isEjaMedioV2  && m.livrosPorSerie['default_eja_medio'])    return m.livrosPorSerie['default_eja_medio'];
+  if (isVolumeUnico && m.livrosPorSerie['default_vu'])           return m.livrosPorSerie['default_vu'];
+  if (isAI          && m.livrosPorSerie['default_ai'])           return m.livrosPorSerie['default_ai'];
+  if (isEF          && m.livrosPorSerie['default_ef'])           return m.livrosPorSerie['default_ef'];
+  return m.livrosPorSerie['default_em'] || [];
+}
+
+// ─── PESQUISA DO MAPA ─────────────────────────────────────────────────────────
+// Popula matérias ao carregar
+(function() {
+  // Popula séries no mapa
+  const selSerMap = document.getElementById('map-sel-ser');
+  if (selSerMap) {
+    const seriesSet = new Set();
+    const ordemSeries = [...SERIES_EM, ...SERIES_EM_VU, ...SERIES_AI, ...SERIES_EF, ...SERIES_EJA_EF56, ...SERIES_EJA_EM78, ...SERIES_EJA_INICIAIS, ...SERIES_EJA_FINAIS];
+    ordemSeries.forEach(s => seriesSet.add(s));
+    Object.values(PNLD2026).forEach(m => (m.series||[]).forEach(s => seriesSet.add(s)));
+    [...seriesSet].forEach(s => selSerMap.insertAdjacentHTML('beforeend', `<option value="${s}">${s}</option>`));
+  }
+})();
+
+let mapMarkers = [];
+
+function mapCascataMaterias() {
+  const ser = document.getElementById('map-sel-ser').value;
+  const selMat = document.getElementById('map-sel-mat');
+  const selLiv = document.getElementById('map-sel-liv');
+  selMat.innerHTML = '<option value="">Todas as matérias...</option>';
+  selLiv.innerHTML = '<option value="">Todos os livros...</option>';
+  selLiv.disabled = true;
+  if (!ser) { selMat.disabled = true; remMapaLimpar(); return; }
+  Object.entries(PNLD2026).forEach(([mat, dados]) => {
+    if ((dados.series||[]).includes(ser)) {
+      selMat.insertAdjacentHTML('beforeend', `<option value="${mat}">${mat}</option>`);
+    }
+  });
+  selMat.disabled = false;
+}
+
+function mapCascataLivros() {
+  const mat = document.getElementById('map-sel-mat').value;
+  const ser = document.getElementById('map-sel-ser')?.value || '';
+  const selLiv = document.getElementById('map-sel-liv');
+  selLiv.innerHTML = '<option value="">Todos os livros...</option>';
+  if (!mat || !PNLD2026[mat]) { selLiv.disabled = true; return; }
+  getLivrosPorSerie(mat, ser).forEach(l => selLiv.insertAdjacentHTML('beforeend', `<option value="${l.codigo}">${l.nome}</option>`));
+  selLiv.disabled = false;
+}
+
+function remMapaBuscar() {
+  const ser    = document.getElementById('map-sel-ser')?.value || '';
+  const mat    = document.getElementById('map-sel-mat')?.value || '';
+  const livEl  = document.getElementById('map-sel-liv');
+  const livCod = livEl?.value || '';
+  const resultsEl = document.getElementById('map-search-results');
+
+  if (!ser && !mat) { remMapaRestaurar(); resultsEl.style.display = 'none'; return; }
+
+  const matches = remLivrosTodos.filter(x => {
+    const matOk = x.mat === mat;
+    const serOk = !ser    || x.serie  === ser;
+    const livOk = !livCod || x.codigo === livCod;
+    return matOk && serOk && livOk;
+  });
+
+  // Normaliza todos os INEPs para string limpa
+  const inepsMatch = new Set(matches.map(x => String(x.inep).trim()));
+
+  // Contagem real do que vai aparecer destacado no mapa: escolas únicas
+  // que batem com a busca E têm marcador no mapa (coordenada válida).
+  // Antes isso contava matches.length (registros de livro, podendo ter
+  // duplicata ou escola sem lat/lng), o que deixava o número maior do
+  // que a quantidade de escolas realmente destacadas.
+  let highlightCount = 0;
+
+  // Destaca marcadores no mapa (school.inep já está normalizado desde initMap)
+  mapMarkers.forEach(({ marker, school }) => {
+    const match = inepsMatch.has(school.inep);
+    if (match && !school.isMySchool) {
+      highlightCount++;
+      marker.setIcon(L.divIcon({
+        html: `<div style="width:18px;height:18px;background:#f59e0b;border:3px solid #92400e;border-radius:50%;box-shadow:0 0 0 4px rgba(245,158,11,0.3);"></div>`,
+        className:'', iconSize:[18,18], iconAnchor:[9,9], popupAnchor:[0,-13]
+      }));
+      marker.setZIndexOffset(9999);
+    } else if (!school.isMySchool) {
+      marker.setIcon(L.divIcon({
+        html: `<div style="width:9px;height:9px;background:#d1d5db;border:2px solid #fff;border-radius:50%;box-shadow:0 1px 2px rgba(0,0,0,0.3);"></div>`,
+        className:'', iconSize:[9,9], iconAnchor:[4.5,4.5], popupAnchor:[0,-9]
+      }));
+      marker.setZIndexOffset(0);
+    }
+  });
+
+  // Usa a contagem de escolas realmente destacadas no mapa (não os
+  // registros brutos de livro, que podiam ter duplicata ou escola
+  // sem coordenada e não aparecer no mapa mesmo entrando na conta)
+  const count = highlightCount;
+
+  // Se encontrou escola(s), centraliza o mapa na primeira
+  if (count > 0 && map) {
+    const primeira = matches[0];
+    const escolaNoMapa = mapMarkers.find(m => String(m.school.inep).trim() === String(primeira.inep).trim());
+    if (escolaNoMapa) {
+      map.flyTo([escolaNoMapa.school.lat, escolaNoMapa.school.lng], 14, { duration: 1 });
+    }
+  }
+  const livNome = livEl?.options[livEl.selectedIndex]?.text || '';
+  const desc = livCod ? livNome : ser ? `${mat} — ${ser}` : mat;
+  resultsEl.textContent = count > 0
+    ? `${count} escola(s) com "${desc}" disponível para remanejamento`
+    : `Nenhuma escola com "${desc}" cadastrada como sobrando`;
+  resultsEl.style.color = count > 0 ? 'var(--green)' : '#991b1b';
+  resultsEl.style.display = '';
+}
+
+function remMapaRestaurar() {
+  mapMarkers.forEach(({ marker, school }) => {
+    const temSobrando = remLivrosSobrando.some(x => String(x.inep).trim() === school.inep);
+    const color = school.isMySchool ? '#1351b4' : temSobrando ? '#1d6941' : '#9ca3af';
+    const size  = school.isMySchool ? 18 : temSobrando ? 14 : 9;
+    const borda = school.isMySchool ? 3 : 2;
+    marker.setIcon(L.divIcon({
+      html: `<div style="width:${size}px;height:${size}px;background:${color};border:${borda}px solid #fff;border-radius:50%;box-shadow:0 1px 3px rgba(0,0,0,0.35);"></div>`,
+      className:'', iconSize:[size,size], iconAnchor:[size/2,size/2], popupAnchor:[0,-(size/2+4)]
+    }));
+    marker.setZIndexOffset(school.isMySchool ? 500 : 0);
+  });
+}
+
+function remMapaLimpar() {
+  const mat = document.getElementById('map-sel-mat');
+  const ser = document.getElementById('map-sel-ser');
+  const liv = document.getElementById('map-sel-liv');
+  if (mat) mat.value = '';
+  if (ser) { ser.innerHTML = '<option value="">Selecione a matéria...</option>'; ser.disabled = true; }
+  if (liv) { liv.innerHTML = '<option value="">Selecione a série...</option>'; liv.disabled = true; }
+  const r = document.getElementById('map-search-results');
+  if (r) r.style.display = 'none';
+  remMapaRestaurar();
+}
+
+// ─── MULTI-ITEM FORM ──────────────────────────────────────────────────────────
+let rtItemCount = 0;
+
+function rtAdicionarItem() {
+  const id = ++rtItemCount;
+  const materias = Object.keys(PNLD2026);
+  const container = document.getElementById('rt-itens-container');
+  const div = document.createElement('div');
+  div.id = 'rt-item-' + id;
+  div.style.cssText = 'background:var(--gray-10);border:1px solid var(--gray-30);border-radius:4px;padding:16px;position:relative;';
+  div.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+      <span style="font-size:12px;font-weight:700;color:var(--gray-80);text-transform:uppercase;letter-spacing:.04em;">Livro ${id}</span>
+      ${id > 1 ? `<button onclick="rtRemoverItem(${id})" style="background:none;border:none;cursor:pointer;color:var(--gray-60);font-size:18px;padding:2px;" title="Remover"><i class="ri-close-circle-line"></i></button>` : ''}
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr 120px 130px;gap:12px;align-items:end;">
+      <div>
+        <label class="form-label">Matéria *</label>
+        <div class="select-wrap">
+          <select id="rt-mat-${id}" onchange="rtAtualizarSeries(${id})">
+            <option value="">Selecione...</option>
+            ${materias.map(m => `<option value="${m}">${m}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="form-label">Turma / Série *</label>
+        <div class="select-wrap">
+          <select id="rt-ser-${id}" onchange="rtAtualizarLivros(${id})" disabled>
+            <option value="">Selecione a matéria...</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="form-label">Livro *</label>
+        <div class="select-wrap">
+          <select id="rt-liv-${id}" disabled>
+            <option value="">Selecione a série...</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="form-label">Qtde. *</label>
+        <input type="number" id="rt-qtd-${id}" min="1" max="999" placeholder="Ex: 30" style="width:100%;padding:8px 10px;font-size:13px;border:1px solid var(--gray-40);border-radius:3px;outline:none;font-family:'Inter',sans-serif;">
+      </div>
+      <div>
+        <label class="form-label">Tipo *</label>
+        <div class="select-wrap">
+          <select id="rt-tipo-${id}">
+            <option value="Aluno">Aluno</option>
+            <option value="Professor">Professor</option>
+          </select>
+        </div>
+      </div>
+    </div>`;
+  container.appendChild(div);
+}
+
+function rtRemoverItem(id) {
+  const el = document.getElementById('rt-item-' + id);
+  if (el) el.remove();
+}
+
+function rtAtualizarSeries(id) {
+  const mat = document.getElementById('rt-mat-' + id).value;
+  const selSer = document.getElementById('rt-ser-' + id);
+  const selLiv = document.getElementById('rt-liv-' + id);
+  selSer.innerHTML = '<option value="">Selecione...</option>';
+  selLiv.innerHTML = '<option value="">Selecione a série...</option>';
+  selLiv.disabled = true;
+  if (!mat) { selSer.disabled = true; return; }
+  const series = PNLD2026[mat].series;
+  series.forEach(s => selSer.insertAdjacentHTML('beforeend', `<option>${s}</option>`));
+  selSer.disabled = false;
+}
+
+function rtAtualizarLivros(id) {
+  const mat = document.getElementById('rt-mat-' + id).value;
+  const ser = document.getElementById('rt-ser-' + id)?.value || '';
+  const selLiv = document.getElementById('rt-liv-' + id);
+  selLiv.innerHTML = '<option value="">Selecione...</option>';
+  if (!mat) { selLiv.disabled = true; return; }
+  getLivrosPorSerie(mat, ser).forEach(l => {
+    selLiv.insertAdjacentHTML('beforeend', `<option value="${l.codigo}">${l.nome}</option>`);
+  });
+  selLiv.disabled = false;
+}
+
+function rtShowTab(tab) {
+  document.getElementById('rt-meus-pedidos').style.display = tab === 'meus' ? '' : 'none';
+  document.getElementById('rt-novo-pedido').style.display  = tab === 'novo' ? '' : 'none';
+  document.getElementById('rt-tab-meus').classList.toggle('active', tab === 'meus');
+  document.getElementById('rt-tab-novo').classList.toggle('active', tab === 'novo');
+  if (tab === 'novo' && rtItemCount === 0) rtAdicionarItem();
+}
+
+// ─── ENVIAR PEDIDO (escola) ───────────────────────────────────────────────────
+async function rtEnviarPedido() {
+  const errEl  = document.getElementById('rt-form-error');
+  const itensEl = document.querySelectorAll('[id^="rt-item-"]');
+
+  if (itensEl.length === 0) {
+    errEl.style.display = '';
+    errEl.textContent = 'Adicione pelo menos um livro ao pedido.';
+    return;
+  }
+
+  const itens = [];
+  for (const el of itensEl) {
+    const idNum = el.id.replace('rt-item-','');
+    const mat  = document.getElementById('rt-mat-' + idNum)?.value;
+    const ser  = document.getElementById('rt-ser-' + idNum)?.value;
+    const livSel = document.getElementById('rt-liv-' + idNum);
+    const livCod = livSel?.value;
+    const livNome = livSel?.options[livSel.selectedIndex]?.text?.split(' — ')[0] || '';
+    const qtd  = parseInt(document.getElementById('rt-qtd-' + idNum)?.value);
+    const tipo = document.getElementById('rt-tipo-' + idNum)?.value || 'Aluno';
+    if (!mat || !ser || !livCod || !qtd || qtd < 1) {
+      errEl.style.display = '';
+      errEl.textContent = `Preencha todos os campos do Livro ${idNum}.`;
+      return;
+    }
+    itens.push({ mat, serie: ser, titulo: livNome, codigo: livCod, qtd, tipo });
+  }
+
+  if (window._rtEnviando) return;
+  window._rtEnviando = true;
+  try {
+  errEl.style.display = 'none';
+  const e = usuarioLogado;
+
+  // Uma escola só tem 1 pedido em aberto (status "Solicitado"): novos livros entram nele
+  await rtCarregarPedidos();
+  const abertos = rtPedidos.filter(p => String(p.inep) === String(e.inep) && p.status === 'solicitado');
+  const protocolo = abertos.length ? abertos[0].protocolo : gerarProtocolo('RT');
+  const existentes = abertos.filter(p => p.protocolo === protocolo);
+
+  // Livro repetido NO MESMO envio: bloqueia. Livro que já está no pedido aberto: atualiza a quantidade.
+  const vistosNovos = new Set();
+  const dupNoEnvio = [];
+  for (const item of itens) {
+    const k = item.codigo + '|' + item.serie + '|' + item.tipo;
+    if (vistosNovos.has(k)) dupNoEnvio.push(item.titulo + ' — ' + item.serie + ' (' + item.tipo + ')');
+    vistosNovos.add(k);
+  }
+  if (dupNoEnvio.length) {
+    errEl.style.display = '';
+    errEl.textContent = 'Você adicionou o mesmo livro mais de uma vez nesta solicitação: ' + dupNoEnvio.join('; ') + '. Deixe apenas uma linha por livro.';
+    return;
+  }
+  const paraAtualizar = [];   // { linha existente, nova qtd }
+  const paraInserir = [];
+  for (const item of itens) {
+    const ex = existentes.find(x => x.codigo === item.codigo && x.serie === item.serie && x.tipo === item.tipo);
+    if (ex) paraAtualizar.push({ ex, qtd: item.qtd }); else paraInserir.push(item);
+  }
+  const itensEmail = [
+    ...existentes.map(x => {
+      const up = paraAtualizar.find(u => u.ex.id === x.id);
+      return { mat: x.componente, serie: x.serie, titulo: x.titulo, tipo: x.tipo || 'Aluno', qtd: up ? up.qtd : (parseInt(x.qtd) || 0) };
+    }),
+    ...paraInserir
+  ];
+
+  // Salva no Supabase: atualiza a quantidade dos livros já pedidos e insere os novos
+  let falhaSalvar = false;
+  for (const u of paraAtualizar) {
+    const ok = await sbPatch('pedidos_reserva', `id=eq.${u.ex.id}`, { qtd: u.qtd });
+    if (!ok) { falhaSalvar = true; window._sbUltimoErro = 'não foi possível atualizar a quantidade'; }
+  }
+  for (const item of paraInserir) {
+    const ok = await sbPostSilent('pedidos_reserva', {
+      protocolo: protocolo,
+      inep: e.inep, titulo: item.titulo, mat: item.mat,
+      serie: item.serie, codigo: item.codigo, qtd: item.qtd, tipo: item.tipo,
+      status: 'solicitado'
+    });
+    if (!ok) falhaSalvar = true;
+  }
+  if (falhaSalvar) {
+    errEl.style.display = '';
+    errEl.textContent = 'Não foi possível salvar o pedido no sistema (' + (window._sbUltimoErro || 'erro desconhecido') + '). O e-mail ainda será enviado, mas o pedido pode não aparecer aqui até isso ser corrigido.';
+    console.error('Falha ao salvar pedidos_reserva no Supabase — veja os erros acima para detalhes.');
+  }
+
+  // Monta tabela de livros para o email
+  // Monta o email completo como HTML
+  const tabelaLinhas = itensEmail.map((item, i) => `
+    <tr>
+      <td style="text-align:center;padding:6px 8px;border:1px solid #ccc;">${i+1}</td>
+      <td style="padding:6px 8px;border:1px solid #ccc;">${item.mat}</td>
+      <td style="padding:6px 8px;border:1px solid #ccc;">${item.serie}</td>
+      <td style="padding:6px 8px;border:1px solid #ccc;">${item.titulo}</td>
+      <td style="text-align:center;padding:6px 8px;border:1px solid #ccc;">${item.tipo}</td>
+      <td style="text-align:center;padding:6px 8px;border:1px solid #ccc;">${item.qtd}</td>
+    </tr>`).join('');
+
+  const conteudo = `
+    <div style="font-family:Arial,sans-serif;font-size:13px;color:#222;max-width:800px;">
+      <h2 style="border-bottom:2px solid #333;padding-bottom:8px;">ORDEM DE ENTREGA Nº ${protocolo}</h2>
+      <p><strong>ENTIDADE BENEFICIADA:</strong> ${e.nome}</p>
+      <p><strong>INEP:</strong> ${e.inep}</p>
+      <p><strong>CIDADE:</strong> ${e.municipio || '—'} &nbsp;&nbsp; <strong>ESTADO:</strong> Paraíba</p>
+      <br>
+      <table border="0" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid #ccc;">
+        <thead>
+          <tr style="background:#f0f0f0;">
+            <th style="padding:8px;border:1px solid #ccc;text-align:center;width:50px;">ITEM</th>
+            <th style="padding:8px;border:1px solid #ccc;text-align:left;">DISCIPLINA</th>
+            <th style="padding:8px;border:1px solid #ccc;text-align:left;">SÉRIE</th>
+            <th style="padding:8px;border:1px solid #ccc;text-align:left;">TÍTULO DO LIVRO</th>
+            <th style="padding:8px;border:1px solid #ccc;text-align:center;width:80px;">TIPO</th>
+            <th style="padding:8px;border:1px solid #ccc;text-align:center;width:60px;">QTDE</th>
+          </tr>
+        </thead>
+        <tbody>${tabelaLinhas}</tbody>
+        <tfoot>
+          <tr style="background:#f0f0f0;">
+            <td colspan="5" style="padding:8px;border:1px solid #ccc;text-align:right;font-weight:700;">TOTAL DE LIVROS</td>
+            <td style="padding:8px;border:1px solid #ccc;text-align:center;font-weight:700;">${itensEmail.reduce((s,i)=>s+i.qtd,0)}</td>
+          </tr>
+        </tfoot>
+      </table>
+      <br>
+      <p><strong>Autorizo a entrega _____________________________, em ______/______/________</strong></p>
+      <br>
+      <table style="width:100%;border-collapse:collapse;margin-top:16px;">
+        <tr>
+          <td style="width:48%;padding:8px 0;">
+            <p style="margin:0;"><strong>Entregue em:</strong> ______/______/______</p>
+          </td>
+          <td style="width:4%;"></td>
+          <td style="width:48%;padding:8px 0;">
+            <p style="margin:0;"><strong>Recebido em:</strong> ______/______/______</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding-top:40px;">
+            <div style="border-top:1px solid #333;padding-top:6px;text-align:center;">Assinatura do Funcionário</div>
+          </td>
+          <td></td>
+          <td style="padding-top:40px;">
+            <div style="border-top:1px solid #333;padding-top:6px;text-align:center;">Assinatura do Responsável</div>
+          </td>
+        </tr>
+      </table>
+      <br><br>
+      <hr>
+      <p style="font-size:12px;color:#555;text-align:center;">
+        Gerência Operacional de Acompanhamento e Desenvolvimento da Gestão Pedagógica. GOADGP<br>
+        Secretaria de Educação – SEE PB<br>
+        Centro Administrativo Integrado – Bloco 1 – Térreo - CEP: 58015-900<br>
+        João Pessoa/PB. Tel.: 3612-5645 / 99150-9280
+      </p>
+    </div>`;
+
+  // Envia email via EmailJS
+  try {
+    await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, {
+      to_email:         EMAIL_DESTINATARIOS,
+      protocolo:        protocolo,
+      escola_nome:      e.nome,
+      conteudo_completo: conteudo,
+    });
+    console.log('Email enviado com sucesso!');
+  } catch(emailErr) {
+    console.warn('Erro ao enviar email:', emailErr);
+    // Não bloqueia o fluxo se o email falhar
+  }
+
+  // Limpa form
+  document.getElementById('rt-itens-container').innerHTML = '';
+  rtItemCount = 0;
+
+  await rtCarregarPedidos();
+  rtShowTab('meus');
+  rtRenderMeusPedidos();
+  const meuPedido = rtPedidos.find(p => p.protocolo === protocolo);
+  if (meuPedido) abrirComprovante(meuPedido.id);
+  } finally { window._rtEnviando = false; }
+}
+
+// ─── COMPROVANTE ──────────────────────────────────────────────────────────────
+function abrirComprovante(id) {
+  const p = rtPedidos.find(x => x.id === id);
+  if (!p) return;
+  const itens = p.itens || rtPedidos.filter(x => x.protocolo === p.protocolo).map(x => ({ titulo: x.titulo, mat: x.componente, serie: x.serie, codigo: '—', qtd: x.qtd }));
+  const totalLivros = itens.reduce((s, i) => s + (parseInt(i.qtd) || 0), 0);
+  const linhasItens = itens.map((item, i) => `
+    <tr><td colspan="2" style="padding:6px 12px;border:1px solid var(--gray-30);background:#f0f8f4;font-weight:700;color:var(--green);font-size:12px;">Livro ${i+1}</td></tr>
+    <tr>
+      <td style="padding:8px 12px;border:1px solid var(--gray-30);font-weight:600;color:var(--gray-80);width:40%;background:var(--gray-10);">Título</td>
+      <td style="padding:8px 12px;border:1px solid var(--gray-30);color:var(--gray-90);">${item.titulo}</td>
+    </tr>
+    <tr>
+      <td style="padding:8px 12px;border:1px solid var(--gray-30);font-weight:600;color:var(--gray-80);background:var(--gray-10);">Matéria / Série</td>
+      <td style="padding:8px 12px;border:1px solid var(--gray-30);color:var(--gray-90);">${item.mat || item.componente} · ${item.serie}</td>
+    </tr>
+    <tr>
+      <td style="padding:8px 12px;border:1px solid var(--gray-30);font-weight:600;color:var(--gray-80);background:var(--gray-10);">Quantidade</td>
+      <td style="padding:8px 12px;border:1px solid var(--gray-30);color:var(--gray-90);">${item.qtd} exemplares</td>
+    </tr>`).join('') + `
+    <tr><td style="padding:10px 12px;border:1px solid var(--gray-30);font-weight:700;background:#f0f8f4;color:var(--green);">TOTAL DE LIVROS</td>
+    <td style="padding:10px 12px;border:1px solid var(--gray-30);font-weight:700;background:#f0f8f4;color:var(--green);">${totalLivros} exemplares</td></tr>`;
+
+  document.getElementById('comprovante-body').innerHTML = `
+    <div style="text-align:center;margin-bottom:24px;">
+      <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:var(--gray-60);">Governo do Estado da Paraíba</div>
+      <div style="font-size:11px;color:var(--gray-60);">Secretaria de Estado da Educação</div>
+      <div style="font-size:16px;font-weight:700;color:var(--gray-90);margin-top:8px;">COMPROVANTE DE SOLICITAÇÃO</div>
+      <div style="font-size:13px;color:var(--gray-80);">Reserva Técnica — PNLD 2026</div>
+    </div>
+    <div style="border:2px solid var(--green);border-radius:4px;padding:16px;margin-bottom:20px;text-align:center;">
+      <div style="font-size:11px;color:var(--gray-60);text-transform:uppercase;font-weight:600;letter-spacing:.05em;">Protocolo</div>
+      <div style="font-size:22px;font-weight:700;color:var(--green);font-family:monospace;">${p.protocolo}</div>
+    </div>
+    <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:20px;">
+      <tr><td style="padding:8px 12px;border:1px solid var(--gray-30);font-weight:600;color:var(--gray-80);width:40%;background:var(--gray-10);">Escola</td><td style="padding:8px 12px;border:1px solid var(--gray-30);color:var(--gray-90);">${p.escola}</td></tr>
+      <tr><td style="padding:8px 12px;border:1px solid var(--gray-30);font-weight:600;color:var(--gray-80);background:var(--gray-10);">Código INEP</td><td style="padding:8px 12px;border:1px solid var(--gray-30);color:var(--gray-90);">${p.inep}</td></tr>
+      <tr><td style="padding:8px 12px;border:1px solid var(--gray-30);font-weight:600;color:var(--gray-80);background:var(--gray-10);">Município</td><td style="padding:8px 12px;border:1px solid var(--gray-30);color:var(--gray-90);">${p.municipio}</td></tr>
+      <tr><td style="padding:8px 12px;border:1px solid var(--gray-30);font-weight:600;color:var(--gray-80);background:var(--gray-10);">GRE</td><td style="padding:8px 12px;border:1px solid var(--gray-30);color:var(--gray-90);">${p.gre}</td></tr>
+      <tr><td style="padding:8px 12px;border:1px solid var(--gray-30);font-weight:600;color:var(--gray-80);background:var(--gray-10);">Estado</td><td style="padding:8px 12px;border:1px solid var(--gray-30);color:var(--gray-90);">${p.estado}</td></tr>
+      <tr><td style="padding:8px 12px;border:1px solid var(--gray-30);font-weight:600;color:var(--gray-80);background:var(--gray-10);">Data da Solicitação</td><td style="padding:8px 12px;border:1px solid var(--gray-30);color:var(--gray-90);">${p.dataSolicitacao}</td></tr>
+      <tr><td style="padding:8px 12px;border:1px solid var(--gray-30);font-weight:600;color:var(--gray-80);background:var(--gray-10);">Status</td><td style="padding:8px 12px;border:1px solid var(--gray-30);color:var(--gray-90);">${STATUS_CONFIG[p.status].label}</td></tr>
+      ${linhasItens}
+    </table>
+    <div style="font-size:11px;color:var(--gray-60);text-align:center;border-top:1px solid var(--gray-30);padding-top:12px;">
+      Documento gerado pelo sistema Gestão do PNLD PB em ${new Date().toLocaleDateString('pt-BR')} · Este comprovante tem validade digital.
+    </div>`;
+  document.getElementById('modal-comprovante').style.display = 'flex';
+}
+function abrirSuporte() {
+  const isAdmin = usuarioLogado?.isAdmin;
+  document.getElementById('suporte-escola-view').style.display = isAdmin ? 'none' : '';
+  document.getElementById('suporte-admin-view').style.display  = isAdmin ? '' : 'none';
+  document.getElementById('modal-suporte').style.display = 'flex';
+  document.getElementById('suporte-error').style.display = 'none';
+  document.getElementById('suporte-success').style.display = 'none';
+  if (!isAdmin) {
+    document.getElementById('suporte-assunto').value = '';
+    document.getElementById('suporte-mensagem').value = '';
+  } else {
+    suporteCarregar();
+  }
+}
+
+function fecharSuporte() {
+  document.getElementById('modal-suporte').style.display = 'none';
+}
+
+async function suporteEnviar() {
+  const assunto  = document.getElementById('suporte-assunto').value.trim();
+  const mensagem = document.getElementById('suporte-mensagem').value.trim();
+  const errEl    = document.getElementById('suporte-error');
+  const okEl     = document.getElementById('suporte-success');
+
+  if (!assunto || !mensagem) {
+    errEl.style.display = ''; errEl.textContent = 'Preencha o assunto e a mensagem.'; return;
+  }
+  errEl.style.display = 'none';
+
+  await sbPostSilent('chamados_suporte', {
+    inep: usuarioLogado.inep,
+    assunto, mensagem, status: 'aberto'
+  });
+
+  document.getElementById('suporte-assunto').value = '';
+  document.getElementById('suporte-mensagem').value = '';
+  okEl.style.display = '';
+  setTimeout(() => { okEl.style.display = 'none'; fecharSuporte(); }, 2000);
+}
+
+async function suporteCarregar() {
+  document.getElementById('suporte-lista').innerHTML = '<div style="padding:20px;text-align:center;color:var(--gray-60);">Carregando...</div>';
+  const data = await sbGet('chamados_suporte', 'order=id.desc&select=*,escolas(nome,cidade)');
+  const lista = data || [];
+  document.getElementById('suporte-count').textContent = lista.length + ' chamados';
+
+  if (lista.length === 0) {
+    document.getElementById('suporte-lista').innerHTML = '<div style="padding:40px;text-align:center;color:var(--gray-60);"><i class="ri-inbox-line" style="font-size:36px;opacity:0.3;display:block;margin-bottom:10px;"></i><p>Nenhum chamado.</p></div>';
+    return;
+  }
+
+  const STATUS = {
+    aberto:      { label:'Aberto',      bg:'#dbeafe', color:'#1351b4' },
+    respondido:  { label:'Respondido',  bg:'#d1fae5', color:'#065f46' },
+    fechado:     { label:'Fechado',     bg:'#f3f4f6', color:'#374151' },
+  };
+
+  document.getElementById('suporte-lista').innerHTML = lista.map(c => {
+    const s = STATUS[c.status] || STATUS.aberto;
+    return `<div style="border:1px solid var(--gray-30);border-radius:4px;padding:16px;margin-bottom:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px;">
+        <div>
+          <div style="font-weight:700;font-size:13px;color:var(--gray-90);">${c.assunto}</div>
+          <div style="font-size:11px;color:var(--gray-60);margin-top:2px;">${c.escolas?.nome || c.inep} — ${c.escolas?.cidade || ''} · ${new Date(c.data).toLocaleDateString('pt-BR')}</div>
+        </div>
+        <span style="padding:3px 10px;border-radius:3px;font-size:11px;font-weight:600;background:${s.bg};color:${s.color};white-space:nowrap;">${s.label}</span>
+      </div>
+      <div style="font-size:12px;color:var(--gray-80);background:var(--gray-10);border-radius:3px;padding:10px;margin-bottom:10px;">${c.mensagem}</div>
+      ${c.resposta ? `<div style="font-size:12px;color:#065f46;background:#f0fdf4;border-radius:3px;padding:10px;margin-bottom:10px;"><strong>Resposta:</strong> ${c.resposta}</div>` : ''}
+      ${c.status === 'aberto' ? `
+        <div style="display:flex;gap:8px;align-items:flex-end;">
+          <textarea id="resp-${c.id}" placeholder="Digite uma resposta..." rows="2" style="flex:1;padding:8px;font-size:12px;border:1px solid var(--gray-40);border-radius:3px;outline:none;font-family:'Inter',sans-serif;resize:none;"></textarea>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <button onclick="suporteResponder(${c.id})" style="padding:6px 12px;font-size:11px;background:var(--green);color:white;border:none;border-radius:3px;cursor:pointer;font-weight:600;">Responder</button>
+            <button onclick="suporteFechar(${c.id})" style="padding:6px 12px;font-size:11px;background:var(--gray-20);color:var(--gray-80);border:none;border-radius:3px;cursor:pointer;font-weight:600;">Fechar</button>
+          </div>
+        </div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+async function suporteResponder(id) {
+  const resposta = document.getElementById('resp-'+id)?.value.trim();
+  if (!resposta) return;
+  await sbPatch('chamados_suporte', `id=eq.${id}`, { resposta, status: 'respondido' });
+  suporteCarregar();
+}
+
+async function suporteFechar(id) {
+  await sbPatch('chamados_suporte', `id=eq.${id}`, { status: 'fechado' });
+  suporteCarregar();
+}
+
+function fecharComprovante() {
+  document.getElementById('modal-comprovante').style.display = 'none';
+}
+
+// ─── RASTREAMENTO ─────────────────────────────────────────────────────────────
+function abrirRastreamento(id) {
+  const p = rtPedidos.find(x => x.id === id);
+  if (!p) return;
+  const idxAtual = STATUS_ORDEM.indexOf(p.status);
+  const steps = [
+    { key:'solicitado',   label:'Solicitado',        desc:'Pedido recebido pelo sistema.',              icon:'ri-file-text-line'    },
+    { key:'em_separacao', label:'Em separação',       desc:'Livros sendo separados no almoxarifado.',   icon:'ri-archive-2-line'    },
+    { key:'saiu_entrega', label:'Saiu para entrega',  desc:'Livros em rota de entrega para sua escola.',icon:'ri-truck-line'        },
+    { key:'entregue',     label:'Entregue',           desc:'Livros entregues na escola.',               icon:'ri-checkbox-circle-fill'},
+  ];
+  document.getElementById('rastreamento-body').innerHTML = `
+    <div style="margin-bottom:16px;">
+      <div style="font-size:11px;color:var(--gray-60);text-transform:uppercase;font-weight:600;letter-spacing:.05em;">Protocolo</div>
+      <div style="font-family:monospace;font-weight:700;font-size:15px;color:var(--gray-90);">${p.protocolo}</div>
+      <div style="font-size:12px;color:var(--gray-60);margin-top:2px;">${p.titulo} · ${p.qtd} exemplares</div>
+    </div>
+    <div style="position:relative;padding-left:32px;">
+      ${steps.map((step, i) => {
+        const done    = i <= idxAtual;
+        const current = i === idxAtual;
+        const color   = done ? 'var(--green)' : 'var(--gray-40)';
+        const bgColor = current ? 'var(--green)' : done ? '#d1fae5' : 'var(--gray-20)';
+        const textColor = current ? 'white' : done ? '#065f46' : 'var(--gray-60)';
+        return `
+          <div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:${i < steps.length-1 ? '0' : '0'};position:relative;">
+            <div style="position:relative;display:flex;flex-direction:column;align-items:center;margin-left:-32px;">
+              <div style="width:36px;height:36px;border-radius:50%;background:${bgColor};display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 0 0 3px ${done?'#d1fae5':'var(--gray-20)'};">
+                <i class="${step.icon}" style="color:${textColor};font-size:16px;"></i>
+              </div>
+              ${i < steps.length-1 ? `<div style="width:2px;height:32px;background:${i < idxAtual ? 'var(--green)':'var(--gray-30)'};margin-top:4px;"></div>` : ''}
+            </div>
+            <div style="padding-top:6px;padding-bottom:${i < steps.length-1 ? '24px':'0'};">
+              <div style="font-weight:${current?700:600};color:${done?'var(--gray-90)':'var(--gray-60)'};font-size:13px;">${step.label}${current?' <span style="font-size:10px;background:var(--green);color:white;padding:1px 6px;border-radius:2px;margin-left:4px;vertical-align:middle;">ATUAL</span>':''}</div>
+              <div style="font-size:12px;color:var(--gray-60);margin-top:2px;">${done ? step.desc : 'Aguardando...'}</div>
+              ${current ? `<div style="font-size:11px;color:var(--gray-60);margin-top:3px;">Última atualização: ${p.dataSolicitacao}</div>` : ''}
+            </div>
+          </div>`;
+      }).join('')}
+    </div>`;
+  document.getElementById('modal-rastreamento').style.display = 'flex';
+}
+function fecharRastreamento() {
+  document.getElementById('modal-rastreamento').style.display = 'none';
+}
+
+// ─── INTEGRAR LOGIN COM ADMIN ─────────────────────────────────────────────────
+// Atualiza abas ao trocar de aba principal
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    if (btn.dataset.tab === 'reserva') {
+      rtAtualizarView();
+    }
+    if (btn.dataset.tab === 'desfazimento') {
+      dzCarregar();
+    }
+    if (btn.dataset.tab === 'remanejamento') {
+      remAtualizarStats();
+      remShowTab('mapa');
+    }
+  });
+});
+
+// Fechar modais clicando fora
+document.getElementById('modal-comprovante').addEventListener('click', function(e) {
+  if (e.target === this) fecharComprovante();
+});
+document.getElementById('modal-rastreamento').addEventListener('click', function(e) {
+  if (e.target === this) fecharRastreamento();
+});
+
+// ─── ESTATÍSTICAS ESCOLAS ─────────────────────────────────────────────────────
+async function abrirEstatisticas() {
+  document.getElementById('modal-estatisticas').style.display = 'flex';
+  document.getElementById('estat-lista').innerHTML = '<div style="padding:40px;text-align:center;color:var(--gray-60);">Carregando...</div>';
+
+  const [escolas, stats, pedidos] = await Promise.all([
+    sbGet('escolas', 'select=nome,inep,cidade&order=nome'),
+    sbGet('estatisticas_escolas', 'select=*'),
+    sbGet('pedidos_remanejamento', 'select=inep_solicitante,status_entrega,itens:pedidos_remanejamento_itens(qtd)')
+  ]);
+
+  const statsMap = {};
+  (stats || []).forEach(s => { statsMap[String(s.inep).trim()] = s; });
+
+  // Solicitados = soma de tudo que a escola já pediu (qualquer status).
+  // Recebidos = soma apenas do que já está com status_entrega = 'entregue'.
+  const solicitadosMap = {};
+  const recebidosMap = {};
+  (pedidos || []).forEach(p => {
+    const inep = String(p.inep_solicitante).trim();
+    const qtdPedido = (p.itens || []).reduce((s, it) => s + (it.qtd || 0), 0);
+    solicitadosMap[inep] = (solicitadosMap[inep] || 0) + qtdPedido;
+    if (p.status_entrega === 'entregue') {
+      recebidosMap[inep] = (recebidosMap[inep] || 0) + qtdPedido;
+    }
+  });
+
+  const lista = (escolas || []);
+  document.getElementById('estat-count').textContent = lista.length + ' escolas';
+
+  document.getElementById('estat-lista').innerHTML = `
+    <div style="overflow-x:auto;">
+      <table style="width:100%;min-width:1020px;border-collapse:collapse;font-size:12.5px;">
+        <thead style="background:var(--gray-10);">
+          <tr>
+            <th style="padding:10px 16px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">INEP</th>
+            <th style="padding:10px 16px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Nome da Escola</th>
+            <th style="padding:10px 16px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Município</th>
+            <th style="padding:10px 16px;text-align:center;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Recebidos Correios</th>
+            <th style="padding:10px 16px;text-align:center;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Enviados p/ Escolas</th>
+            <th style="padding:10px 16px;text-align:center;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Solicitados</th>
+            <th style="padding:10px 16px;text-align:center;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Recebidos de Escolas</th>
+            <th style="padding:10px 16px;text-align:center;font-size:11px;font-weight:600;text-transform:uppercase;color:var(--gray-80);">Saldo Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${lista.map((e, i) => {
+            const s = statsMap[String(e.inep).trim()] || {};
+            const inepTrim  = String(e.inep).trim();
+            const correios    = s.livros_correios  != null ? s.livros_correios  : '—';
+            const enviados    = s.livros_enviados  != null ? s.livros_enviados  : '—';
+            const solicitados = solicitadosMap[inepTrim] || 0;
+            const recebidos   = recebidosMap[inepTrim] || 0;
+            const saldo     = s.saldo_total      != null ? s.saldo_total      : '—';
+            const saldoCor  = typeof saldo === 'number' ? (saldo >= 0 ? '#065f46' : '#be123c') : 'var(--gray-60)';
+            return `<tr style="${i%2===1?'background:rgba(0,0,0,.015)':''}">
+              <td style="padding:10px 16px;border-bottom:1px solid var(--gray-30);font-family:monospace;font-size:11px;color:var(--gray-60);">${e.inep}</td>
+              <td style="padding:10px 16px;border-bottom:1px solid var(--gray-30);font-weight:600;font-size:12px;">${e.nome}</td>
+              <td style="padding:10px 16px;border-bottom:1px solid var(--gray-30);font-size:12px;color:var(--gray-60);">${e.cidade||'—'}</td>
+              <td style="padding:10px 16px;border-bottom:1px solid var(--gray-30);text-align:center;font-family:monospace;">${correios}</td>
+              <td style="padding:10px 16px;border-bottom:1px solid var(--gray-30);text-align:center;font-family:monospace;color:#be123c;">${enviados}</td>
+              <td style="padding:10px 16px;border-bottom:1px solid var(--gray-30);text-align:center;font-family:monospace;color:#92400e;">${solicitados}</td>
+              <td style="padding:10px 16px;border-bottom:1px solid var(--gray-30);text-align:center;font-family:monospace;color:#1351b4;">${recebidos}</td>
+              <td style="padding:10px 16px;border-bottom:1px solid var(--gray-30);text-align:center;font-family:monospace;font-weight:700;color:${saldoCor};">${saldo}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+function fecharEstatisticas() {
+  document.getElementById('modal-estatisticas').style.display = 'none';
+}
+
+document.getElementById('modal-estatisticas').addEventListener('click', function(e) {
+  if (e.target === this) fecharEstatisticas();
+});
+
+// ─── DESFAZIMENTO ─────────────────────────────────────────────────────────────
+const DZ_BUCKET = 'desfazimento';
+const DZ_MAX_MB = 10;
+const DZ_TIPOS_ALL = [
+  { id:'nomeacao',            label:'Nomeação' , modelo:'1W53mRMDm74x2fmkJy_K0S0aSiGTv16Z45QztkKUmU1w' },
+  { id:'ata',                 label:'Ata' , modelo:'1b9eBkKYRLhlJrAKKa45Vsq02-_rzuQHjpzcX78P5Hd0' },
+  { id:'inventario',          label:'Inventário' , modelo:'1AJjrNkiF5Q_mnuiwUaaw1l346h6jR17xpppUmy6E8KE' },
+  { id:'laudo',               label:'Laudo' , modelo:'10COO1NDXOPo5alNJ7uvrlq_DvkGWThfNEDbHViqJxZY' },
+  { id:'convite',             label:'Convite' , modelo:'1e-spPXPR7MHQvmBdAD12tpVTXDaCrXtB3rHsRJVUfgI' },
+  { id:'termo_transferencia', label:'Termo de Transferência de Posse' , modelo:'1KepWWiXT94NypEzV7j_R0ZOJrAj80uL4xMLkmWyKgiE' },
+  { id:'termo_doacao',        label:'Termo de Doação' , modelo:'1ZiFkJRzUP3pfpVgNDMWes7evITk9hbh_63UTObY7FRA' },
+  { id:'fotos',               label:'Fotos Comprobatórias' },
+];
+const DZ_CATEGORIAS = [
+  { id:'medio',    label:'(2021-2025) Médio',        semPosse:false },
+  { id:'finais',   label:'(2024-2027) Anos Finais',  semPosse:false },
+  { id:'iniciais', label:'(2023-2026) Anos Iniciais',semPosse:true  },
+  { id:'infantil', label:'(2023-2026) Ed. Infantil', semPosse:true  },
+];
+let dzCat = 'medio';
+function dzTiposDe(cat) {
+  const c = DZ_CATEGORIAS.find(x => x.id === cat);
+  return DZ_TIPOS_ALL.filter(t => !(c && c.semPosse && (t.id === 'convite' || t.id === 'termo_transferencia')));
+}
+const dzCatDoc = (d) => d.categoria || 'medio';
+function dzTrocarCat(id) { dzCat = id; dzRender(); }
+function dzAbasHtml() {
+  return `<div style="display:flex;gap:6px;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid var(--gray-30);background:var(--gray-10);">` +
+    DZ_CATEGORIAS.map(c => `<button onclick="dzTrocarCat('${c.id}')" style="padding:7px 14px;font-size:12.5px;font-weight:600;font-family:'Inter',sans-serif;border-radius:4px;cursor:pointer;border:1px solid ${c.id === dzCat ? '#1351b4' : 'var(--gray-40)'};background:${c.id === dzCat ? '#1351b4' : '#fff'};color:${c.id === dzCat ? '#fff' : 'var(--gray-80)'};">${c.label}</button>`).join('') + `</div>`;
+}
+
+let dzDocs = [];
+let dzEscolas = {};
+let dzErro = '';
+
+const dzEsc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dzUrl = (path) => `${SUPABASE_URL}/storage/v1/object/public/${DZ_BUCKET}/${path.split('/').map(encodeURIComponent).join('/')}`;
+
+async function dzCarregar() {
+  const isEscola = !usuarioLogado?.isAdmin && !usuarioLogado?.isGre && !usuarioLogado?.isComissao;
+  document.getElementById('dz-busca-wrap').style.display = isEscola ? 'none' : '';
+  document.getElementById('dz-conteudo').innerHTML = '<div style="padding:30px;text-align:center;color:var(--gray-60);">Carregando...</div>';
+  dzErro = '';
+  if (usuarioLogado?.isComissao && !comissaoIneps && usuarioLogado.divisao !== 'GEADM') { try { await carregarInepsComissao(); } catch(e) { console.error(e); } }
+  const filtro = isEscola ? `inep=eq.${usuarioLogado.inep}&order=id.asc&select=*` : 'order=id.asc&select=*';
+  const data = await sbGet('desfazimento_docs', filtro);
+  if (!Array.isArray(data)) {
+    dzErro = (data && data.message) ? data.message : 'Erro ao carregar os documentos.';
+    dzDocs = [];
+  } else dzDocs = data;
+  if (!isEscola) {
+    const esc = await sbGet('escolas', 'select=inep,nome,cidade,gre&order=nome');
+    dzEscolas = {};
+    (Array.isArray(esc) ? esc : []).forEach(e => { dzEscolas[String(e.inep).trim()] = e; });
+  }
+  dzRender();
+}
+
+function dzStatusBadge(d) {
+  const st = d.status || 'pendente';
+  const m = { pendente:['Aguardando análise','#fef3c7','#92400e'], aprovado:['Aprovado','#d1fae5','#065f46'], rejeitado:['Rejeitado','#fee2e2','#991b1b'] }[st] || ['Aguardando análise','#fef3c7','#92400e'];
+  return `<span style="font-size:10.5px;font-weight:600;padding:2px 8px;border-radius:10px;background:${m[1]};color:${m[2]};white-space:nowrap;">${m[0]}</span>`;
+}
+
+function dzListaArquivos(docs, podeExcluir, podeAvaliar) {
+  if (docs.length === 0) return '<span style="font-size:12px;color:var(--gray-60);">Nenhum arquivo enviado</span>';
+  return docs.map(d => `
+    <div style="padding:4px 0;">
+    <div style="display:flex;align-items:center;gap:8px;font-size:12.5px;flex-wrap:wrap;">
+      <i class="ri-file-pdf-2-line" style="color:#be123c;"></i>
+      <a href="${dzUrl(d.caminho)}" target="_blank" rel="noopener" style="color:#1351b4;text-decoration:none;word-break:break-all;">${dzEsc(d.nome_arquivo)}</a>
+      <span style="color:var(--gray-60);font-size:11px;white-space:nowrap;">${d.data ? new Date(d.data).toLocaleDateString('pt-BR') : ''}</span>
+      ${dzStatusBadge(d)}
+      ${podeAvaliar && d.status !== 'aprovado' ? `<button title="Aprovar" onclick="dzAvaliar(${d.id},'aprovado')" style="display:inline-flex;align-items:center;gap:4px;width:auto;height:auto;padding:3px 10px;font-size:12px;font-family:'Inter',sans-serif;font-weight:600;border-radius:4px;cursor:pointer;white-space:nowrap;background:#fff;color:#065f46;border:1px solid #065f46;"><i class="ri-check-line"></i> Aprovar</button>` : ''}
+      ${podeAvaliar && d.status !== 'rejeitado' ? `<button title="Rejeitar" onclick="dzAvaliar(${d.id},'rejeitado')" style="display:inline-flex;align-items:center;gap:4px;width:auto;height:auto;padding:3px 10px;font-size:12px;font-family:'Inter',sans-serif;font-weight:600;border-radius:4px;cursor:pointer;white-space:nowrap;background:#fff;color:#cc2222;border:1px solid #cc2222;"><i class="ri-close-line"></i> Rejeitar</button>` : ''}
+      ${podeExcluir ? `<button title="Remover" onclick="dzExcluir(${d.id})" style="display:inline-flex;align-items:center;gap:4px;width:auto;height:auto;padding:3px 10px;font-size:12px;font-family:'Inter',sans-serif;font-weight:600;border-radius:4px;cursor:pointer;white-space:nowrap;background:#fff;color:#6b7280;border:1px solid #d1d5db;"><i class="ri-delete-bin-line"></i></button>` : ''}
+    </div>
+    ${d.status === 'rejeitado' && d.motivo ? `<div style="margin:3px 0 0 22px;font-size:12px;color:#991b1b;"><b>Motivo da rejeição:</b> ${dzEsc(d.motivo)}</div>` : ''}
+    </div>`).join('');
+}
+
+function dzRender() {
+  const el = document.getElementById('dz-conteudo');
+  const badge = document.getElementById('dz-badge');
+  if (dzErro) {
+    el.innerHTML = `<div style="padding:24px 20px;color:#991b1b;font-size:13px;">${dzEsc(dzErro)}<br><span style="color:var(--gray-70);">Verifique se a tabela <b>desfazimento_docs</b> e o bucket <b>${DZ_BUCKET}</b> foram criados no Supabase.</span></div>`;
+    badge.textContent = '';
+    return;
+  }
+  const isEscola = !usuarioLogado?.isAdmin && !usuarioLogado?.isGre && !usuarioLogado?.isComissao;
+
+  if (isEscola) {
+    const TIPOS = dzTiposDe(dzCat);
+    const docsCat = dzDocs.filter(d => dzCatDoc(d) === dzCat);
+    const enviados = TIPOS.filter(t => docsCat.some(d => d.tipo === t.id && d.status === 'aprovado')).length;
+    badge.textContent = `${enviados} de ${TIPOS.length} aprovados`;
+    el.innerHTML = dzAbasHtml() + TIPOS.map(t => {
+      const docs = docsCat.filter(d => d.tipo === t.id);
+      const aprov = docs.some(d => d.status === 'aprovado');
+      const rejOnly = docs.length > 0 && !aprov && docs.every(d => d.status === 'rejeitado');
+      return `<div style="padding:14px 20px;border-bottom:1px solid var(--gray-30);display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;">
+        <div style="flex:0 0 240px;display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;">
+          <i class="${rejOnly ? 'ri-close-circle-fill' : (docs.length ? 'ri-checkbox-circle-fill' : 'ri-checkbox-blank-circle-line')}" style="color:${rejOnly ? '#cc2222' : (aprov ? '#065f46' : (docs.length ? '#d97706' : 'var(--gray-50)'))};font-size:18px;"></i>
+          <div>${t.label}${t.modelo ? `<br><a href="https://docs.google.com/document/d/${t.modelo}/export?format=docx" target="_blank" rel="noopener" style="font-size:11.5px;font-weight:500;color:#1351b4;text-decoration:none;"><i class="ri-download-2-line"></i> Baixar modelo (.docx)</a>` : ''}</div>
+        </div>
+        <div style="flex:1;min-width:220px;">${dzListaArquivos(docs, true)}</div>
+        <div>
+          <label class="btn btn-outline" style="font-size:12px;padding:5px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+            <i class="ri-upload-2-line"></i> Anexar PDF
+            <input type="file" accept="application/pdf,.pdf" multiple style="display:none;" onchange="dzEnviar('${t.id}', this)">
+          </label>
+        </div>
+      </div>`;
+    }).join('');
+    return;
+  }
+
+  // Visão admin / GRE / comissão
+  const termo = (document.getElementById('dz-busca')?.value || '').trim().toLowerCase();
+  const porInep = {};
+  dzDocs.filter(d => dzCatDoc(d) === dzCat).forEach(d => { (porInep[String(d.inep).trim()] ||= []).push(d); });
+  let ineps = Object.keys(porInep);
+  if (usuarioLogado?.isGre && !usuarioLogado?.isAdmin) {
+    ineps = ineps.filter(i => Number(dzEscolas[i]?.gre) === Number(usuarioLogado.gre));
+  }
+  if (usuarioLogado?.isComissao && !usuarioLogado?.isAdmin && usuarioLogado.divisao !== 'GEADM') {
+    ineps = comissaoIneps ? ineps.filter(i => comissaoIneps.has(i)) : [];
+  }
+  if (termo) ineps = ineps.filter(i => i.includes(termo) || (dzEscolas[i]?.nome || '').toLowerCase().includes(termo));
+  ineps.sort((a,b) => (dzEscolas[a]?.nome || a).localeCompare(dzEscolas[b]?.nome || b));
+  badge.textContent = `${ineps.length} escola${ineps.length !== 1 ? 's' : ''} com documentos`;
+  if (ineps.length === 0) {
+    el.innerHTML = dzAbasHtml() + '<div style="padding:40px 20px;text-align:center;color:var(--gray-60);">Nenhuma escola enviou documentos nesta aba ainda.</div>';
+    return;
+  }
+  el.innerHTML = dzAbasHtml() + ineps.map(i => {
+    const e = dzEscolas[i] || {};
+    const docs = porInep[i];
+    const chips = dzTiposDe(dzCat).map(t => {
+      const ds = docs.filter(d => d.tipo === t.id);
+      const c = ds.length === 0 ? ['var(--gray-20)','var(--gray-60)']
+        : ds.some(d => d.status === 'aprovado') ? ['#d1fae5','#065f46']
+        : ds.every(d => d.status === 'rejeitado') ? ['#fee2e2','#991b1b'] : ['#fef3c7','#92400e'];
+      return `<span style="font-size:10.5px;padding:2px 7px;border-radius:10px;background:${c[0]};color:${c[1]};">${t.label}</span>`;
+    }).join(' ');
+    const detalhes = dzTiposDe(dzCat).map(t => {
+      const ds = docs.filter(d => d.tipo === t.id);
+      return `<div style="display:flex;gap:12px;padding:6px 0;border-top:1px solid var(--gray-20);flex-wrap:wrap;">
+        <div style="flex:0 0 220px;font-weight:600;font-size:12.5px;">${t.label}</div>
+        <div style="flex:1;min-width:200px;">${dzListaArquivos(ds, !!usuarioLogado?.isAdmin, dzPodeAvaliar(i))}</div></div>`;
+    }).join('');
+    return `<details style="border-bottom:1px solid var(--gray-30);padding:12px 20px;">
+      <summary style="cursor:pointer;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <span style="font-weight:700;font-size:13px;">${dzEsc(e.nome || i)}</span>
+        <span style="font-family:monospace;font-size:11px;color:var(--gray-60);">${dzEsc(i)}</span>
+        <span style="font-size:12px;color:var(--gray-60);">${dzEsc(e.cidade || '')}${e.gre ? ' · GRE ' + dzEsc(e.gre) : ''}</span>
+        <span style="font-size:12px;font-weight:600;color:#1351b4;">${docs.length} arquivo${docs.length !== 1 ? 's' : ''}</span>
+        ${docs.some(d => !d.status || d.status === 'pendente') ? `<span style="font-size:10.5px;font-weight:600;padding:2px 8px;border-radius:10px;background:#fef3c7;color:#92400e;">${docs.filter(d => !d.status || d.status === 'pendente').length} p/ analisar</span>` : ''}
+      </summary>
+      <div style="margin:8px 0;display:flex;gap:6px;flex-wrap:wrap;">${chips}</div>
+      ${detalhes}
+    </details>`;
+  }).join('');
+}
+
+async function dzEnviar(tipo, input) {
+  const arquivos = [...(input.files || [])];
+  input.value = '';
+  if (arquivos.length === 0) return;
+  const erros = [];
+  for (const f of arquivos) {
+    const ehPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+    if (!ehPdf) { erros.push(`"${f.name}": só é permitido PDF.`); continue; }
+    if (f.size > DZ_MAX_MB * 1024 * 1024) { erros.push(`"${f.name}": maior que ${DZ_MAX_MB} MB.`); continue; }
+    const seguro = f.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9._-]+/g, '_');
+    const caminho = `${usuarioLogado.inep}/${dzCat}/${tipo}/${Date.now()}_${seguro}`;
+    try {
+      const r = await fetch(`${SUPABASE_URL}/storage/v1/object/${DZ_BUCKET}/${caminho}`, {
+        method: 'POST',
+        headers: { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY, 'Content-Type': 'application/pdf' },
+        body: f
+      });
+      if (!r.ok) { console.error('Upload falhou:', r.status, await r.text()); erros.push(`"${f.name}": falha no envio.`); continue; }
+      const ok = await sbPostSilent('desfazimento_docs', { inep: String(usuarioLogado.inep), tipo, nome_arquivo: f.name, caminho, categoria: dzCat });
+      if (!ok) erros.push(`"${f.name}": enviado, mas não foi possível registrar.`);
+    } catch (e) { console.error(e); erros.push(`"${f.name}": erro de conexão.`); }
+  }
+  if (erros.length) alert(erros.join('\n'));
+  await dzCarregar();
+}
+
+// Admin avalia tudo; comissão (GEECI/GEECT/GEEJA) avalia só as escolas da sua divisão
+function dzPodeAvaliar(inep) {
+  if (usuarioLogado?.isAdmin) return true;
+  if (usuarioLogado?.isComissao && usuarioLogado.divisao !== 'GEADM') return !!comissaoIneps && comissaoIneps.has(String(inep).trim());
+  return false;
+}
+
+let dzRejeitarId = null;
+
+async function dzAvaliar(id, status) {
+  const d = dzDocs.find(x => x.id === id);
+  if (!d || !dzPodeAvaliar(d.inep)) return;
+  if (status === 'rejeitado') {
+    dzRejeitarId = id;
+    document.getElementById('dz-rej-arquivo').textContent = d.nome_arquivo;
+    const t = document.getElementById('dz-rej-motivo');
+    t.value = d.motivo || '';
+    document.getElementById('dz-rej-erro').style.display = 'none';
+    document.getElementById('modal-dz-rejeitar').style.display = 'flex';
+    setTimeout(() => t.focus(), 50);
+    return;
+  }
+  await dzSalvarAvaliacao(id, status, null);
+}
+
+function dzRejeitarFechar() {
+  document.getElementById('modal-dz-rejeitar').style.display = 'none';
+  dzRejeitarId = null;
+}
+
+async function dzRejeitarConfirmar() {
+  const motivo = document.getElementById('dz-rej-motivo').value.trim();
+  if (!motivo) { document.getElementById('dz-rej-erro').style.display = 'block'; return; }
+  const id = dzRejeitarId;
+  dzRejeitarFechar();
+  await dzSalvarAvaliacao(id, 'rejeitado', motivo);
+}
+
+async function dzSalvarAvaliacao(id, status, motivo) {
+  const ok = await sbPatch('desfazimento_docs', `id=eq.${id}`, { status, motivo });
+  if (!ok) { alert('Não foi possível salvar. Rode o SQL que adiciona as colunas status e motivo na tabela desfazimento_docs.'); return; }
+  await dzCarregar();
+}
+
+async function dzExcluir(id) {
+  const d = dzDocs.find(x => x.id === id);
+  if (!d || !confirm(`Remover o arquivo "${d.nome_arquivo}"?`)) return;
+  await fetch(`${SUPABASE_URL}/storage/v1/object/${DZ_BUCKET}/${d.caminho}`, {
+    method: 'DELETE',
+    headers: { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY }
+  });
+  await sbDelete('desfazimento_docs', `id=eq.${id}`);
+  await dzCarregar();
+}
+
+// ─── INICIAR NA TELA DE LOGIN ─────────────────────────────────────────────────
+// Tenta restaurar sessão salva
+const _sessaoSalva = localStorage.getItem('remanejamento_usuario');
+if (_sessaoSalva) {
+  (async () => {
+  try {
+    usuarioLogado = JSON.parse(_sessaoSalva);
+    const av = document.getElementById('user-avatar');
+    const nm = document.getElementById('user-name-display');
+    const rl = document.getElementById('user-role-display');
+    if (usuarioLogado.isAdmin) {
+      if (av) av.textContent = 'AD';
+      if (nm) nm.textContent = 'Administrador';
+      if (rl) rl.textContent = 'Admin · SEECT-PB';
+    } else if (usuarioLogado.isGre) {
+      if (av) av.textContent = 'GR';
+      if (nm) nm.textContent = `${usuarioLogado.gre}ª GRE`;
+      if (rl) rl.textContent = 'GRE · SEECT-PB';
+    } else if (usuarioLogado.isComissao) {
+      if (av) av.textContent = usuarioLogado.login?.slice(0,2) || 'CO';
+      if (nm) nm.textContent = usuarioLogado.login;
+      if (rl) rl.textContent = 'Comissão · SEECT-PB';
+      await carregarInepsComissao();
+    } else {
+      const initials = usuarioLogado.nome?.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase() || '--';
+      if (av) av.textContent = initials;
+      if (nm) nm.textContent = usuarioLogado.nome;
+      if (rl) rl.textContent = `INEP ${usuarioLogado.inep}`;
+      preencherDadosUsuario(usuarioLogado);
+    }
+    remAtualizarStats();
+    remAjustarAbaHistorico();
+    showMain();
+  } catch(e) {
+    localStorage.removeItem('remanejamento_usuario');
+    showLogin();
+  }
+  })();
+} else {
+  showLogin();
+}
