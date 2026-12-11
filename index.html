@@ -13,19 +13,21 @@
   const EMAILJS_TEMPLATE_ID = 'template_4fsb0j1';
 
   // Destinatários fixos
-  const EMAIL_DESTINATARIOS = 'reservatecnicapb@gmail.com';
+  const EMAIL_DESTINATARIOS = 'reservatecnicapb@gmail.com, nucleodematerialdidatico@see.pb.gov.br';
 
   (function() { emailjs.init({ publicKey: EMAILJS_PUBLIC_KEY }); })();
 </script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Gestão do PNLD PB | PDDE Interativo</title>
+<title>Gestão do PNLD PB</title>
+<meta name="theme-color" content="#0E5A3C">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/remixicon/4.5.0/remixicon.min.css">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 
@@ -36,8 +38,8 @@
   <!-- Gov bar -->
   <div class="gov-bar">
     <a href="#" class="gov-brand">gov.br</a>
-    <span style="opacity:0.7">Portal do Governo Brasileiro</span>
-    <div style="margin-left:auto;display:flex;gap:16px;">
+    <span class="gov-sub">Portal do Governo Brasileiro</span>
+    <div class="gov-links">
       <a href="#">Acesso à Informação</a>
       <a href="#">Acessibilidade</a>
     </div>
@@ -46,10 +48,31 @@
   <div class="login-wrapper">
     <div class="login-card">
       <div class="login-card-header">
-        <div class="login-logo"><i class="ri-book-open-line"></i></div>
-        <div class="login-title">
-          <h1>Gestão do PNLD PB</h1>
-          <p>Programa Nacional do Livro e do Material Didático</p>
+        <div class="login-brand">
+          <div class="login-logo"><i class="ri-book-open-line"></i></div>
+          <div class="login-title">
+            <h1>Gestão do PNLD PB</h1>
+            <p>Programa Nacional do Livro e do Material Didático</p>
+          </div>
+        </div>
+        <ul class="login-modules">
+          <li><i class="ri-exchange-line"></i> Remanejamento de livros entre escolas</li>
+          <li><i class="ri-archive-line"></i> Pedidos à Reserva Técnica</li>
+          <li><i class="ri-folder-shield-2-line"></i> Documentos de desfazimento</li>
+        </ul>
+        <div class="shelf" aria-hidden="true">
+          <span style="--h:78%;--w:22px;--c:#E8B021"></span>
+          <span style="--h:92%;--w:30px;--c:#F3F5F2"></span>
+          <span style="--h:70%;--w:18px;--c:#7FB89A"></span>
+          <span style="--h:86%;--w:26px;--c:#0A3F2A"></span>
+          <span style="--h:64%;--w:20px;--c:#1351B4"></span>
+          <span style="--h:96%;--w:34px;--c:#C9D8CF"></span>
+          <span style="--h:74%;--w:16px;--c:#E8B021"></span>
+          <span class="lean" style="--h:82%;--w:24px;--c:#F3F5F2"></span>
+          <span class="gap"></span>
+          <span style="--h:68%;--w:28px;--c:#7FB89A"></span>
+          <span style="--h:88%;--w:20px;--c:#0A3F2A"></span>
+          <span style="--h:76%;--w:24px;--c:#C9D8CF"></span>
         </div>
       </div>
 
@@ -87,15 +110,12 @@
           <i class="ri-login-circle-line"></i> Entrar
         </button>
 
-        <hr class="login-divider">
-
-
       </div>
     </div>
   </div>
 
   <!-- Footer simples na login -->
-  <div style="text-align:center;padding:16px;font-size:11px;color:var(--gray-60);">
+  <div class="login-foot">
     © 2026 Ministério da Educação · FNDE · Versão 4.18.2
   </div>
 </div>
@@ -110,13 +130,13 @@
   <!-- TOP BAR -->
   <div class="gov-bar">
     <a href="#" class="gov-brand">gov.br</a>
-    <span style="opacity:0.7">Portal do Governo Brasileiro</span>
+    <span class="gov-sub">Portal do Governo Brasileiro</span>
   </div>
 
   <!-- HEADER -->
-  <header>
+  <header class="app-header">
     <div class="header-inner">
-      <a href="#" style="display:flex;align-items:center;gap:12px;text-decoration:none;">
+      <a href="#" class="brand-link">
         <div class="logo-mark"><i class="ri-government-line"></i></div>
         <div class="logo-text">
           <div class="title">Gestão do PNLD PB</div>
@@ -140,6 +160,16 @@
       </div>
     </div>
 
+    <!-- ABAS DOS MÓDULOS (no celular viram barra fixa embaixo) -->
+    <nav class="tabs" aria-label="Módulos">
+      <button class="tab-btn active" data-tab="remanejamento">
+        <i class="ri-book-open-line"></i><span class="tab-label">Remanejamento<span class="tab-label-long"> de Livros</span></span>
+        <span class="badge badge-new">NOVO</span>
+      </button>
+      <button class="tab-btn" data-tab="reserva"><i class="ri-archive-line"></i><span class="tab-label">Reserva Técnica</span></button>
+      <button class="tab-btn" data-tab="desfazimento"><i class="ri-folder-shield-2-line"></i><span class="tab-label">Desfazimento</span></button>
+    </nav>
+  </header>
 
   <main>
 
@@ -154,21 +184,7 @@
           <span class="badge badge-active"><i class="ri-checkbox-circle-fill"></i> Ativa</span>
         </div>
       </div>
-      <div class="entity-grid" id="entity-grid">
-        <!-- Preenchido pelo JS após login -->
-      </div>
-    </div>
-
-    <!-- TABS -->
-    <div class="card" style="overflow:visible;">
-      <div class="tabs">
-        <button class="tab-btn active" data-tab="remanejamento">
-          <i class="ri-book-open-line"></i>Remanejamento de Livros
-          <span class="badge badge-new" style="margin-left:4px;">NOVO</span>
-        </button>
-        <button class="tab-btn" data-tab="reserva"><i class="ri-archive-line"></i>Reserva Técnica</button>
-        <button class="tab-btn" data-tab="desfazimento"><i class="ri-folder-shield-2-line"></i>Desfazimento</button>
-      </div>
+      <div class="entity-grid" id="entity-grid"></div><!-- preenchido pelo JS após login -->
     </div>
 
     <!-- CONTEÚDO DE REMANEJAMENTO -->
